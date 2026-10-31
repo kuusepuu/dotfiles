@@ -29,6 +29,9 @@ Singleton {
     property int notifTimeoutNormal: 8000
     property int notifTimeoutCritical: 0    // 0 = until dismissed
 
+    // ── Hub ───────────────────────────────────────────────────────────────
+    property int hubIdleTimeout: 180        // seconds without input before tracking pauses
+
     // ── Launcher ──────────────────────────────────────────────────────────
     property int launcherHalfLifeDays: 7    // how fast usage counts fade from the ranking
     // Category tabs. An app goes to the first tab whose `cats` share a freedesktop Categories= value with it,

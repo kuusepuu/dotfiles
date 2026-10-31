@@ -1,5 +1,4 @@
 if status is-interactive
-    fastfetch
     starship init fish | source
     mise activate fish | source
     set -gx PATH $HOME/.local/share/mise/shims $PATH

@@ -1,0 +1,7 @@
+{
+    "name": "hub",
+    "description": "Pipes the hub extension's messages into the hub's Unix socket",
+    "path": "@BRIDGE@",
+    "type": "stdio",
+    "allowed_extensions": ["hub@kuusepuu.dotfiles"]
+}

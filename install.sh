@@ -35,6 +35,16 @@ for pkg in "${STOW_PACKAGES[@]}"; do
     stow --adopt -v -t "$HOME" -d "$DOTFILES_DIR" "$pkg" && git -C "$DOTFILES_DIR" checkout -- "$pkg" 2>/dev/null || true
 done
 
+echo "==> Linking the hub unit (not enabled: started from the bar)..."
+[ -e "$HOME/.config/systemd/user/hub.service" ] || systemctl --user link "$DOTFILES_DIR/hub/systemd/hub.service"
+
+# Lets the hub extension (and only it) start hub/bridge/hub-bridge. Firefox uses XDG paths while ~/.mozilla
+# doesn't exist, so don't create that.
+echo "==> Registering the hub's Firefox native-messaging host..."
+mkdir -p "$HOME/.config/mozilla/native-messaging-hosts"
+sed "s|@BRIDGE@|$DOTFILES_DIR/hub/bridge/hub-bridge|" "$DOTFILES_DIR/hub/bridge/hub.json.in" \
+    > "$HOME/.config/mozilla/native-messaging-hosts/hub.json"
+
 echo "==> Reloading systemd user units..."
 systemctl --user daemon-reload
 

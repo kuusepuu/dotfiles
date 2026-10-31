@@ -1,0 +1,6 @@
+#!/bin/sh
+# Firefox native-messaging host for the hub extension (see hub.json.in). Firefox starts this for the extension
+# and talks length-prefixed JSON over stdin; the hub parses that framing itself, so this is only a pipe into its
+# socket. -N passes Firefox closing stdin on to the hub, so the bridge exits with the port; when the hub is off,
+# nc exits at once and the extension retries later.
+exec nc -NU "${XDG_RUNTIME_DIR:?}/hub/ext.sock"

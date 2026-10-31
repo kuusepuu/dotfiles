@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Networking
 import qs.config
+import "../lib/format.mjs" as Format
 
 Singleton {
     id: root
@@ -34,9 +35,7 @@ Singleton {
     }
 
     function formatRate(b) {
-        if (b < 1024 * 1024) return Math.round(b / 1024) + " KB/s";
-        if (b < 1024 * 1024 * 1024) return (b / 1048576).toFixed(1) + " MB/s";
-        return (b / 1073741824).toFixed(1) + " GB/s";
+        return Format.formatRate(b);
     }
 
     Timer {

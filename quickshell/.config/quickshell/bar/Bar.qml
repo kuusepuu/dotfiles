@@ -35,7 +35,7 @@ PanelWindow {
     Component.onCompleted: ShellState.barWindows = ShellState.barWindows.concat([bar])
     Component.onDestruction: ShellState.barWindows = ShellState.barWindows.filter(w => w !== bar)
 
-    readonly property list<Item> leftItems: [ram, cpu, gpu, workspaces]
+    readonly property list<Item> leftItems: [ram, cpu, gpu, workspaces, hub]
     readonly property list<Item> rightItems: [bluetooth, language, volume, network, battery, bell, power]
     readonly property Item firstLeft: leftItems.find(c => c.present) ?? null
     readonly property Item lastRight: rightItems.filter(c => c.present).pop() ?? null
@@ -98,6 +98,7 @@ PanelWindow {
             Cpu { id: cpu; bar: bar }
             Gpu { id: gpu; bar: bar }
             Workspaces { id: workspaces; bar: bar }
+            Hub { id: hub; bar: bar }
         }
 
         Clock {

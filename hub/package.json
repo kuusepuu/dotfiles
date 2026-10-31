@@ -1,0 +1,12 @@
+{
+    "name": "hub",
+    "private": true,
+    "description": "Activity tracking for the Quickshell bar. No dependencies: Node's standard library only.",
+    "type": "module",
+    "engines": { "node": ">=24" },
+    "imports": { "#shared/*": "./shared/*" },
+    "scripts": {
+        "dev": "node --watch --disable-warning=ExperimentalWarning server/main.mjs",
+        "test": "node --test --test-reporter=spec test/"
+    }
+}

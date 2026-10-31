@@ -10,6 +10,11 @@ qt6-wayland
 quickshell
 hyprpaper
 
+# Hub server (hub/): Node runs it, nc bridges Firefox to its socket
+nodejs
+openbsd-netcat
+bubblewrap
+
 # Terminal & shell
 kitty
 fish

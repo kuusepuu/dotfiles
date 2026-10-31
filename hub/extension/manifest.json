@@ -1,0 +1,11 @@
+{
+    "manifest_version": 3,
+    "name": "hub",
+    "version": "0.2.0",
+    "description": "Tells the local hub which site is in the active tab, for the Quickshell bar's activity tracking.",
+    "permissions": ["tabs", "nativeMessaging", "alarms"],
+    "background": { "scripts": ["background.js"], "type": "module" },
+    "browser_specific_settings": {
+        "gecko": { "id": "hub@kuusepuu.dotfiles", "strict_min_version": "128.0" }
+    }
+}

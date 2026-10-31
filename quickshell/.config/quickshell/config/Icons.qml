@@ -53,6 +53,7 @@ Singleton {
     readonly property string palette: g(0xF03D8)
     readonly property string office: g(0xF00D6)
     readonly property string cog: g(0xF0493)
+    readonly property string hub: g(0xF0128)
 
     function battery(pct) {
         if (pct >= 95) return g(0xF0079);

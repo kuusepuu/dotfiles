@@ -1,0 +1,89 @@
+# Linked (not enabled) by install.sh: off at every boot, started and stopped from the bar's hub chevron.
+#
+# The hub's only inputs are two Unix sockets in $XDG_RUNTIME_DIR/hub and Hyprland's event socket. It needs no
+# network, no devices, no other processes and none of $HOME except its own code and its database, so that is
+# all it gets. Two layers, so a bug in Node alone isn't enough to reach the rest of the system:
+#   1. this unit: kernel-enforced (namespaces, seccomp, read-only/hidden mounts, no network namespace at all)
+#   2. Node's permission model (--permission): file and network access checks inside the runtime.
+#      One --allow-fs-* flag per path: Node 26 reads a comma-separated list as a single path.
+# --jitless turns off V8's JIT compilers, the usual home of V8 exploits; it is what lets
+# MemoryDenyWriteExecute= forbid writable+executable memory. The hub does a few events a second, it won't notice.
+#
+# Audit: systemd-analyze --user security hub.service
+[Unit]
+Description=hub: activity tracking for the Quickshell bar
+
+[Service]
+ExecStart=/usr/bin/node \
+    --permission \
+    --allow-fs-read=%h/dotfiles/hub/package.json \
+    --allow-fs-read=%h/dotfiles/hub/config.json \
+    --allow-fs-read=%h/dotfiles/hub/server \
+    --allow-fs-read=%h/dotfiles/hub/shared \
+    --allow-fs-read=%S/hub \
+    --allow-fs-read=%t/hub \
+    --allow-fs-read=%t/hypr \
+    --allow-fs-write=%S/hub \
+    --allow-fs-write=%t/hub \
+    --allow-net \
+    --disable-warning=ExperimentalWarning \
+    --jitless \
+    --disallow-code-generation-from-strings \
+    --disable-proto=throw \
+    --no-addons \
+    --max-old-space-size=32 \
+    %h/dotfiles/hub/server/main.mjs
+# Nothing from the session may change how Node starts (NODE_OPTIONS can preload code, LD_* can swap libraries)
+UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS NODE_REPL_EXTERNAL_MODULE LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=5
+
+# Files: everything read-only, $HOME hidden except the hub's code (read-only), its state and its sockets
+RuntimeDirectory=hub
+RuntimeDirectoryMode=0700
+StateDirectory=hub
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=%h/dotfiles/hub %t/hypr
+PrivateTmp=yes
+PrivateDevices=yes
+NoExecPaths=/
+ExecPaths=/usr/bin/node /usr/lib
+
+# Network: a namespace of its own with nothing in it, and only AF_UNIX sockets can be created at all
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateIPC=yes
+IPAddressDeny=any
+
+# Privileges and kernel
+PrivateUsers=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+KeyringMode=private
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+# Resources: a runaway hub can't take the session down with it
+MemoryMax=128M
+TasksMax=16
+LimitNOFILE=128

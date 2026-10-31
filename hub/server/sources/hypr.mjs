@@ -1,0 +1,82 @@
+// @ts-check
+import { once } from "node:events";
+import { readdir, stat } from "node:fs/promises";
+import net from "node:net";
+import { delay } from "#shared/backoff.mjs";
+import { sleep } from "#shared/retry.mjs";
+import { lines, log } from "../util.mjs";
+
+const EVENT = "activewindow>>";
+
+/**
+ * Hyprland's instance dir: the session's own, or, when that one is gone (Hyprland restarted since the
+ * session environment was set), the newest one.
+ * @param {string} runtime  $XDG_RUNTIME_DIR
+ */
+async function instanceDir(runtime) {
+    const base = `${runtime}/hypr`;
+    const sig = process.env.HYPRLAND_INSTANCE_SIGNATURE;
+    if (sig && !sig.includes("/")) {
+        const ok = await stat(`${base}/${sig}/.socket2.sock`).then(() => true, () => false);
+        if (ok) return `${base}/${sig}`;
+    }
+    const dirs = await readdir(base, { withFileTypes: true });
+    const stats = await Promise.all(
+        dirs.filter((d) => d.isDirectory()).map(async (d) => ({ dir: `${base}/${d.name}`, ...await stat(`${base}/${d.name}`) })),
+    );
+    const newest = stats.toSorted((a, b) => b.mtimeMs - a.mtimeMs)[0];
+    if (!newest) throw new Error(`no Hyprland instance in ${base}`);
+    return newest.dir;
+}
+
+/**
+ * One request on the command socket, e.g. "j/activewindow". Hyprland replies, then closes the connection.
+ * @param {string} dir  @param {string} cmd  @param {AbortSignal} signal
+ */
+async function request(dir, cmd, signal) {
+    using stack = new DisposableStack();
+    const sock = stack.adopt(net.connect({ path: `${dir}/.socket.sock`, signal }), (s) => s.destroy());
+    await once(sock, "connect", { signal });
+    sock.setEncoding("utf8");
+    sock.write(cmd);
+    let out = "";
+    for await (const chunk of sock) {
+        out += chunk;
+        if (out.length > 1 << 16) throw new RangeError(`${cmd}: reply too long`);
+    }
+    return out;
+}
+
+/**
+ * Calls onFocus with the focused window's class (null when nothing is focused): once with the current
+ * window, then on every change from the event socket. Reconnects with backoff if Hyprland goes away.
+ * Returns when `signal` aborts.
+ * @param {string} runtime  @param {(cls: string | null) => void} onFocus  @param {AbortSignal} signal
+ */
+export async function watchHyprland(runtime, onFocus, signal) {
+    for (let attempt = 0; !signal.aborted; attempt++) {
+        try {
+            // `using`: the event socket is destroyed however this block is left (end of stream, error, abort)
+            using stack = new DisposableStack();
+            const dir = await instanceDir(runtime);
+            const events = stack.adopt(net.connect({ path: `${dir}/.socket2.sock`, signal }), (s) => s.destroy());
+            await once(events, "connect", { signal });
+            // Subscribe first, then ask for the current window, so no change can slip in between
+            const active = JSON.parse(await request(dir, "j/activewindow", signal));
+            onFocus(typeof active.class === "string" ? active.class : null);
+            attempt = 0;
+            for await (const line of lines(events, 1 << 16)) {
+                if (!line.startsWith(EVENT)) continue;
+                const rest = line.slice(EVENT.length); // "class,title"
+                const comma = rest.indexOf(",");
+                onFocus((comma < 0 ? rest : rest.slice(0, comma)) || null);
+            }
+            log("hypr", "event socket closed");
+        } catch (err) {
+            if (signal.aborted) return;
+            log("hypr", String(err));
+        }
+        onFocus(null);
+        await sleep(delay(attempt, { base: 1000, max: 30_000 }), signal).catch(() => {});
+    }
+}

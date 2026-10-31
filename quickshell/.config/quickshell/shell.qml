@@ -52,6 +52,23 @@ ShellRoot {
     }
 
     IpcHandler {
+        target: "hub"
+
+        function toggle(): void {
+            Hub.toggle();
+        }
+        function start(): void {
+            Hub.start();
+        }
+        function stop(): void {
+            Hub.stop();
+        }
+        function status(): string {
+            return Hub.status;
+        }
+    }
+
+    IpcHandler {
         target: "launcher"
 
         function toggle(): void {

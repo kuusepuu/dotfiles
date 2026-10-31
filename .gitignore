@@ -3,5 +3,6 @@ fish/.config/fish/fish_variables
 thunar/.config/Thunar/accels.scm
 infra/infra/.env
 hyprland-session/.config/systemd/user/default.target.wants/oo7-daemon.service
-opencode/.config/opencode/service.json
 .qmlls.ini
+opencode/
+hyprland-session/.config/systemd/user/hub.service

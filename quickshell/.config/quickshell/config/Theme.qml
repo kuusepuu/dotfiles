@@ -31,7 +31,7 @@ Singleton {
     readonly property color mantle:    "#181825"
     readonly property color crust:     "#11111b"
 
-    readonly property real bgOpacity: 0.92
+    readonly property real bgOpacity: 0.82
     readonly property color bg: alpha(base, bgOpacity)
 
     readonly property string font: "CaskaydiaCove Nerd Font Propo"
