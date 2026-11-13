@@ -7,6 +7,8 @@ python   = "latest"
 java     = "25"
 kotlin   = "latest"
 flutter  = "latest"
+pnpm     = "latest"
+uv       = "latest"
 usage = "latest"
 
 [env]

@@ -6,6 +6,7 @@ application/xml=dev.zed.Zed.desktop;
 text/markdown=dev.zed.Zed.desktop;
 text/csv=libreoffice-calc.desktop;libreoffice-writer.desktop;
 image/png=gimp.desktop;
+application/pdf=firefox.desktop;
 
 [Default Applications]
 x-scheme-handler/claude-cli=claude-code-url-handler.desktop

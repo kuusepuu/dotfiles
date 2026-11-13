@@ -39,12 +39,12 @@ Singleton {
     // Base sizes at scale 1.0 (1440p)
     readonly property int fontSize: 14
     readonly property int fontSizeSmall: 12
-    readonly property int barHeight: 36
+    readonly property int barHeight: 30
     readonly property real slant: 0.36      // chevron tip run, as a fraction of bar height
     readonly property real border: 2
-    readonly property int gap: 6            // gap between chevrons
+    readonly property int gap: 8            // gap between chevrons
     readonly property int pad: 10           // padding between text and the slanted edges
-    readonly property int margin: 8         // bar distance from screen edges
+    readonly property int margin: 2         // bar distance from screen edges
     readonly property int radius: 10
 
     readonly property int animFast: 150
