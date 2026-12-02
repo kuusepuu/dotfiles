@@ -1,5 +1,4 @@
 {
-    // Editor type checking for the JSDoc types. Node itself never checks types; nothing is compiled.
     "compilerOptions": {
         "checkJs": true,
         "strict": true,

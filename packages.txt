@@ -64,6 +64,8 @@ base-devel
 stow
 curl
 mise
+less
+jq
 
 # Bluetooth
 bluez
@@ -89,6 +91,7 @@ discord
 steam
 libreoffice-fresh
 vlc
+vlc-plugin-ffmpeg
 zed
 btop
 pavucontrol
@@ -97,6 +100,9 @@ lact
 dbeaver
 nano
 opencode
+
+# Firewall (nftables/etc/nftables.conf)
+nftables
 
 # Docker
 docker

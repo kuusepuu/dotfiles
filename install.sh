@@ -78,6 +78,13 @@ sudo install -Dm644 "$DOTFILES_DIR/greetd/etc/systemd/system/greetd.service.d/ov
     /etc/systemd/system/greetd.service.d/override.conf
 sudo systemctl daemon-reload
 
+# Replaces only its own `inet host` table, so Docker's and libvirt's rules are untouched (see the file's header)
+echo "==> Installing firewall..."
+sudo nft -c -f "$DOTFILES_DIR/nftables/etc/nftables.conf"
+sudo install -Dm644 "$DOTFILES_DIR/nftables/etc/nftables.conf" /etc/nftables.conf
+sudo systemctl enable nftables.service
+sudo systemctl restart nftables.service
+
 bash "$DOTFILES_DIR/setup-oo7.sh"
 
 echo "==> Enabling greetd..."

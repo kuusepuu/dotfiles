@@ -68,7 +68,7 @@ Use the following settings:
 | Hostname | `archlinux` |
 | Authentication | Root password: setp one, User account: add name/password, add to sudo |
 | Profile | **Minimal** (no desktop — install.sh handles everything) |
-| Applications | Audio: pipewire, firewall: leave empty, others whatever |
+| Applications | Audio: pipewire, firewall: leave empty (install.sh sets up nftables), others whatever |
 | Network | Network Manager (default backend) |
 | Pacman | Color: True |
 | Additional packages | `git`, `nano` |
@@ -101,6 +101,7 @@ This will:
 - Set fish as the default shell
 - Copy greetd system files to `/etc/greetd/` and enable `greetd.service`
 - Enable oo7's user service and install greetd PAM integration for keyring unlocking
+- Install the nftables firewall to `/etc/nftables.conf` and enable `nftables.service` (see [Firewall](#firewall))
 - Enable Docker, Bluetooth, LACT, and CUPS
 - Run `mise install` to download all language runtimes
 
@@ -172,6 +173,28 @@ systemd-owned daemon to create the socket.
 - **Idle and lock** — Hypridle locks the session after 10 minutes and powers displays off after 15 minutes. Activity powers the displays back on; idle time never suspends the machine.
 - **AMD microcode** — loaded automatically by GRUB. On Intel systems, install `intel-ucode` manually after step 7.
 - **mise runtimes** — `mise install` fetches Node.js (LTS), Go, Rust, Python, Java 25, Kotlin, .NET, and usage. This takes a while on first run; see [`mise/README.md`](mise/README.md) for common commands.
+
+---
+
+## Firewall
+
+[`nftables/etc/nftables.conf`](nftables/etc/nftables.conf) is copied to `/etc/nftables.conf` by install.sh. It is not stowed, because it's a system file.
+
+- **Inbound**: default deny. Only replies to your own connections get in, plus ping (rate-limited), IPv6 neighbor discovery, DHCP, and DNS/DHCP from VMs on `virbr0`. Other unicast traffic is rejected, so LAN connections fail fast instead of hanging.
+- **Forwarded**: new connections from the LAN are never routed in. That covers Docker's `-p` ports too, even ones published on `0.0.0.0`: they skip the input chain, so only a forward rule can block them.
+- **Outbound**: unfiltered.
+- **Docker and libvirt**: the file only owns the `inet host` table, and its forward chain has policy accept, so Docker's and libvirt's own tables keep deciding about their traffic. Never run `nft flush ruleset`: it also wipes their rules until they restart.
+
+Opt-in rules (Steam Remote Play, VM/container access to host services, exposing one container port, drop logging) are commented out in the file. Uncomment the ones you need and apply:
+
+```bash
+sudo install -m644 ~/dotfiles/nftables/etc/nftables.conf /etc/nftables.conf
+sudo systemctl restart nftables          # replaces only the inet host table
+sudo nft list table inet host            # counters show what got dropped
+sudo nft destroy table inet host         # instant rollback, Docker/libvirt unaffected
+```
+
+To check a change without root: `unshare -rn nft -c -f ~/dotfiles/nftables/etc/nftables.conf`.
 
 ---
 
