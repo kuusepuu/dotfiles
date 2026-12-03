@@ -1,20 +1,33 @@
 // @ts-check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decode, encode } from "#shared/protocol.mjs";
+import { decode, encode, RANGES, rangeKey, SHELL_KEYS, validate } from "#shared/protocol.mjs";
 
 test("round-trips every message type", () => {
     for (const m of [
-        { t: "snapshot", state: { today: null } },
+        { t: "snapshot", state: { "range:day": null } },
         { t: "patch", key: "current", value: null },
         { t: "idle", idle: true, since: 1 },
         { t: "tab", domain: "github.com" },
+        { t: "watch" },
+        { t: "view", range: "month" },
+        { t: "view", range: null },
     ]) assert.deepEqual(decode(encode(m)), m);
 });
 
+test("validate checks objects the way decode checks text (Firefox hands the extension parsed messages)", () => {
+    const patch = { t: "patch", key: "site", value: { domain: "a.com", since: 1 } };
+    assert.deepEqual(validate(patch, ["snapshot", "patch"]), patch);
+    assert.notEqual(validate(patch), patch); // a fresh object, not the peer's
+    assert.equal(validate({ t: "tab", domain: "a.com" }, ["snapshot", "patch"]), null);
+    for (const m of [null, undefined, 42, "patch", [], { t: 1 }, { t: "hasOwnProperty" }]) assert.equal(validate(m), null);
+});
+
 test("allow-list restricts what each sender may send", () => {
-    assert.equal(decode(encode({ t: "patch", key: "today", value: 1 }), ["idle"]), null);
+    assert.equal(decode(encode({ t: "patch", key: "range:day", value: 1 }), ["idle"]), null);
     assert.ok(decode(encode({ t: "idle", idle: false }), ["idle"]));
+    assert.equal(decode(encode({ t: "watch" }), ["idle"]), null); // the shell's socket doesn't take watch
+    assert.deepEqual(decode('{"t":"watch","extra":1}', ["tab", "watch"]), { t: "watch" });
 });
 
 test("rejects malformed and unknown input", () => {
@@ -38,4 +51,18 @@ test("tab domains must look like URL.hostname output", () => {
     for (const d of ["", "<b>x</b>", "a b", "GitHub.com", "a".repeat(254), 42, {}]) {
         assert.equal(decode(encode({ t: "tab", domain: d })), null, String(d));
     }
+});
+
+test("view takes only the known ranges, or null", () => {
+    for (const range of RANGES) assert.deepEqual(decode(encode({ t: "view", range }), ["idle", "view"]), { t: "view", range });
+    for (const range of ["decade", "Day", "", "__proto__", "toString", 1, {}, [], undefined]) {
+        assert.equal(decode(encode({ t: "view", range })), null, String(range));
+    }
+    assert.equal(decode('{"t":"view"}'), null);
+});
+
+test("rangeKey names a range's key for each kind of client", () => {
+    assert.equal(rangeKey("shell", "week"), "range:week");
+    assert.equal(rangeKey("extension", "week"), "sites:week");
+    assert.ok(SHELL_KEYS.includes(rangeKey("shell", "day"))); // the bar shows today's total
 });
