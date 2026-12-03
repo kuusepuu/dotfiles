@@ -8,7 +8,7 @@ test("round-trips every message type", () => {
         { t: "snapshot", state: { "range:day": null } },
         { t: "patch", key: "current", value: null },
         { t: "idle", idle: true, since: 1 },
-        { t: "tab", domain: "github.com" },
+        { t: "tab", domain: "github.com", playing: true },
         { t: "watch" },
         { t: "view", range: "month" },
         { t: "view", range: null },
@@ -19,7 +19,7 @@ test("validate checks objects the way decode checks text (Firefox hands the exte
     const patch = { t: "patch", key: "site", value: { domain: "a.com", since: 1 } };
     assert.deepEqual(validate(patch, ["snapshot", "patch"]), patch);
     assert.notEqual(validate(patch), patch); // a fresh object, not the peer's
-    assert.equal(validate({ t: "tab", domain: "a.com" }, ["snapshot", "patch"]), null);
+    assert.equal(validate({ t: "tab", domain: "a.com", playing: false }, ["snapshot", "patch"]), null);
     for (const m of [null, undefined, 42, "patch", [], { t: 1 }, { t: "hasOwnProperty" }]) assert.equal(validate(m), null);
 });
 
@@ -38,18 +38,25 @@ test("rejects malformed and unknown input", () => {
 });
 
 test("only known fields survive, so nothing can smuggle a prototype", () => {
-    const m = decode('{"t":"tab","domain":"a.com","__proto__":{"polluted":true},"extra":1}');
-    assert.deepEqual(Object.keys(m), ["t", "domain"]);
+    const m = decode('{"t":"tab","domain":"a.com","playing":false,"__proto__":{"polluted":true},"extra":1}');
+    assert.deepEqual(Object.keys(m), ["t", "domain", "playing"]);
     assert.equal(Object.getPrototypeOf(m), Object.prototype);
     assert.equal(/** @type {any} */ ({}).polluted, undefined);
 });
 
 test("tab domains must look like URL.hostname output", () => {
     for (const d of ["github.com", "xn--bcher-kva.de", "127.0.0.1", "[::1]", "my_host.lan", null]) {
-        assert.ok(decode(encode({ t: "tab", domain: d })), String(d));
+        assert.ok(decode(encode({ t: "tab", domain: d, playing: false })), String(d));
     }
     for (const d of ["", "<b>x</b>", "a b", "GitHub.com", "a".repeat(254), 42, {}]) {
-        assert.equal(decode(encode({ t: "tab", domain: d })), null, String(d));
+        assert.equal(decode(encode({ t: "tab", domain: d, playing: false })), null, String(d));
+    }
+});
+
+test("tab must say whether it is playing, as a boolean", () => {
+    assert.deepEqual(decode(encode({ t: "tab", domain: null, playing: false })), { t: "tab", domain: null, playing: false });
+    for (const playing of [undefined, "yes", 1, null]) {
+        assert.equal(decode(encode({ t: "tab", domain: "a.com", playing })), null, String(playing));
     }
 });
 

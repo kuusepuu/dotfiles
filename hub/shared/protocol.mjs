@@ -7,8 +7,9 @@
 //                     { t: "patch", key, value }          replaces state[key]
 // shell → server      { t: "idle", idle, since? }         since = unix ms the idle period began
 //                     { t: "view", range }                the range the popup shows; null when it closes
-// extension → server  { t: "tab", domain }                native messaging (Firefox frames it) over ext.sock;
-//                                                         the active tab's domain, null for non-web/private
+// extension → server  { t: "tab", domain, playing }       native messaging (Firefox frames it) over ext.sock;
+//                                                         the active tab's domain, null for non-web/private, and
+//                                                         whether it is making sound (idle doesn't cut it then)
 //                     { t: "watch" }                      subscribes this connection to the browser's keys
 //                     { t: "view", range }                adds the range the popup shows to them
 // server → extension  { t: "snapshot" | "patch", … }      as for the shell, framed for native messaging
@@ -76,7 +77,10 @@ const validators = {
         typeof m.idle === "boolean" && (m.since === undefined || Number.isFinite(m.since))
             ? { t: "idle", idle: m.idle, since: m.since }
             : null,
-    tab: (m) => m.domain === null || (isStr(m.domain) && HOSTNAME.test(m.domain)) ? { t: "tab", domain: m.domain } : null,
+    tab: (m) =>
+        (m.domain === null || (isStr(m.domain) && HOSTNAME.test(m.domain))) && typeof m.playing === "boolean"
+            ? { t: "tab", domain: m.domain, playing: m.playing }
+            : null,
     watch: () => ({ t: "watch" }),
     view: (m) => m.range === null || RANGES.indexOf(m.range) >= 0 ? { t: "view", range: m.range } : null,
 };
