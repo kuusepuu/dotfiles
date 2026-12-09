@@ -1,5 +1,7 @@
 // @ts-check
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { beforeEach, mock, test } from "node:test";
 import { RANGES } from "#shared/protocol.mjs";
 import { openDb } from "../server/db.mjs";
@@ -230,4 +232,52 @@ test("a range is computed only while someone gets its key, and brought up to dat
     const month = got[got.length - 1];
     assert.equal(month.key, "range:month");
     assert.equal(month.value.total, 60); // not a stale value: computed as it was asked for
+});
+
+/**
+ * A database file in a directory of its own, removed when disposed.
+ *
+ * @returns {Promise<AsyncDisposable & { path: string }>}
+ */
+async function dbFile() {
+    const dir = await mkdtemp(`${tmpdir()}/hub-tracker-`);
+    return { path: `${dir}/hub.db`, [Symbol.asyncDispose]: () => rm(dir, { recursive: true, force: true }) };
+}
+
+/**
+ * Each app's seconds in a database file, read the way the next start would open it.
+ *
+ * @param {string} path
+ * @returns {Record<string, number>}
+ */
+function appsIn(path) {
+    using db = openDb(path);
+    return Object.fromEntries(db.usage(0, 2 ** 31).apps.map((a) => [a.name, a.secs]));
+}
+
+test("a hub that dies with an interval open loses at most one heartbeat of it", async () => {
+    await using file = await dbFile();
+    {
+        using db = openDb(file.path);
+        new Tracker(db, new State({}), new Set()).setFocus("kitty");
+        advance(100_000); // heartbeats at 30, 60 and 90 s
+        // Leaving the block closes the database without disposing the tracker, as a power loss would
+    }
+    assert.deepEqual(appsIn(file.path), { kitty: 90 });
+    assert.deepEqual(appsIn(file.path), { kitty: 90 }); // written once, not again at every start
+});
+
+test("an interval that closes is not held: the next start doesn't write it again", async () => {
+    await using file = await dbFile();
+    {
+        using db = openDb(file.path);
+        using tracker = new Tracker(db, new State({}), new Set());
+        tracker.setFocus("kitty");
+        advance(100_000);
+        tracker.setIdle(true, T0 + 40_000); // cut back to before the last heartbeat
+        tracker.setFocus("zed");
+        advance(10_000);
+        tracker.setFocus(null);
+    }
+    assert.deepEqual(appsIn(file.path), { kitty: 40 });
 });

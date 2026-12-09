@@ -45,9 +45,12 @@ import { totalSecs } from "#shared/usage.mjs";
  *
  * @typedef {object} DbOps
  * @property {(start: number, end: number, app: string, domain: string | null) => number} insert - writes a
- *   closed interval and returns its row id, for `extend`
+ *   closed interval and returns its row id, for `extend`. Releases the held interval in the same transaction.
  * @property {(id: number, end: number) => void} extend - moves a written interval's end, when the same app and
- *   domain come back within the merge gap
+ *   domain come back within the merge gap. Releases the held interval in the same transaction.
+ * @property {(start: number, end: number, app: string, domain: string | null) => void} hold - records how far the
+ *   open interval has got. Should the hub die before it closes, the next {@link openDb} writes it as it stood.
+ * @property {() => void} release - forgets the held interval, for an open interval that closes without a write
  * @property {(from: number, to: number) => Summary} usage - usage in `[from, to)`, with intervals that cross either
  *   end clipped to it
  * @property {(bounds: number[]) => Range} range - usage over the rows that `bounds` delimits (see `periodBounds` in
@@ -69,7 +72,9 @@ export const MAX_LIST = 500;
 
 /**
  * Opens (or creates) the focus history: one row per stretch of focus on one app, plus the domain for browsers.
- * Times are unix seconds, and rows are written only when an interval closes. node:sqlite runs SQLite in
+ * Times are unix seconds, and rows are written only when an interval closes; until then, the open interval is held
+ * in a table of its own that no query reads, and moved into the history here if the hub died holding it (power loss,
+ * SIGKILL). node:sqlite runs SQLite in
  * defensive mode with extension loading off, and nothing here turns either back on.
  *
  * @param {string} path - a file path, or `":memory:"` in tests
@@ -89,10 +94,28 @@ export function openDb(path) {
             domain   TEXT
         );
         CREATE INDEX IF NOT EXISTS intervals_end ON intervals (end_at);
+        -- The open interval as of the last heartbeat: at most one row, gone whenever an interval closes
+        CREATE TABLE IF NOT EXISTS held (
+            id       INTEGER PRIMARY KEY CHECK (id = 1),
+            start_at INTEGER NOT NULL,
+            end_at   INTEGER NOT NULL,
+            app      TEXT    NOT NULL,
+            domain   TEXT
+        );
+        BEGIN;
+        INSERT INTO intervals (start_at, end_at, app, domain)
+            SELECT start_at, end_at, app, domain FROM held WHERE end_at > start_at;
+        DELETE FROM held;
+        COMMIT;
     `);
 
     const insert = db.prepare("INSERT INTO intervals (start_at, end_at, app, domain) VALUES (?, ?, ?, ?)");
     const extend = db.prepare("UPDATE intervals SET end_at = ? WHERE id = ?");
+    const hold = db.prepare(`
+        INSERT INTO held (id, start_at, end_at, app, domain) VALUES (1, ?, ?, ?, ?)
+        ON CONFLICT (id) DO UPDATE SET start_at = excluded.start_at, end_at = excluded.end_at,
+            app = excluded.app, domain = excluded.domain`);
+    const release = db.prepare("DELETE FROM held");
     // Intervals overlapping [from, to), clipped to it, so one that spans midnight counts toward both days.
     const overlap = (from = ":from", to = ":to") => `MIN(end_at, ${to}) - MAX(start_at, ${from})`;
     const byApp = db.prepare(`
@@ -120,6 +143,27 @@ export function openDb(path) {
     const rename = db.prepare("UPDATE intervals SET app = ? WHERE app = ?");
 
     /**
+     * Runs `fn` and releases the held interval, in one transaction. Without it a power loss between the two would leave the
+     * interval both written and held, and the next start would write it again.
+     *
+     * @template T
+     * @param {() => T} fn
+     * @returns {T}
+     */
+    const releasing = (fn) => {
+        db.exec("BEGIN");
+        try {
+            const out = fn();
+            release.run();
+            db.exec("COMMIT");
+            return out;
+        } catch (err) {
+            db.exec("ROLLBACK");
+            throw err;
+        }
+    };
+
+    /**
      * Usage in `[from, to)`, with intervals that cross either end clipped to it.
      *
      * @param {number} from - unix seconds
@@ -143,10 +187,16 @@ export function openDb(path) {
 
     return {
         insert(start, end, app, domain) {
-            return Number(insert.run(start, end, app, domain).lastInsertRowid);
+            return releasing(() => Number(insert.run(start, end, app, domain).lastInsertRowid));
         },
         extend(id, end) {
-            extend.run(end, id);
+            releasing(() => extend.run(end, id));
+        },
+        hold(start, end, app, domain) {
+            hold.run(start, end, app, domain);
+        },
+        release() {
+            release.run();
         },
         usage,
         range(bounds) {

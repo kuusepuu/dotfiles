@@ -24,7 +24,7 @@ import { RANGES, rangeKey } from "#shared/protocol.mjs";
  * @property {number} end - unix seconds
  */
 
-const HEARTBEAT = 30_000;
+const HEARTBEAT = 30_000; // also how much of the open interval a power loss can cost
 const SUSPEND_GAP = 90_000; // timers don't fire while suspended, so a late heartbeat means we slept
 const MERGE_GAP = 2; // s: focus blips (popups, layer surfaces) shorter than this don't split an interval
 const MAX_NAME = 256; // window classes are chosen by whichever client opened the window
@@ -168,6 +168,8 @@ export class Tracker {
         } else if (end > start) {
             const id = this.#db.insert(start, end, open.app, open.domain);
             this.#last = { id, app: open.app, domain: open.domain, end };
+        } else {
+            this.#db.release(); // insert and extend release it themselves
         }
         this.#publishWatched();
     }
@@ -185,10 +187,15 @@ export class Tracker {
         this.#publishCurrent();
     }
 
-    /** Splits the open interval when the last heartbeat is so long ago that the machine must have slept. */
+    /**
+     * Splits the open interval when the last heartbeat is so long ago that the machine must have slept, and holds it
+     * otherwise, so that a power loss costs at most one heartbeat of it.
+     */
     #onHeartbeat() {
         const now = Date.now();
+        const open = this.#open;
         if (now - this.#beat > SUSPEND_GAP) this.#split(this.#beat);
+        else if (open) this.#db.hold(Math.floor(open.start / 1000), Math.floor(now / 1000), open.app, open.domain);
         this.#beat = now;
     }
 
