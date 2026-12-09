@@ -19,9 +19,11 @@
 //
 // State keys (all replaced whole by patches; closed intervals only, the clients add the open one):
 //   shell:     range:<r>: { range, from, to, total, apps: [{ name, secs }], domains: [{ name, secs }],
-//                           buckets: [{ at, secs }] }        buckets: the rows of the breakdown, the whole period
+//                           appCount, domainCount, buckets: [{ at, secs }] }
+//                           the lists hold the top MAX_LIST (server/db.mjs); total and the counts cover everything;
+//                           buckets: the rows of the breakdown, the whole period
 //              current:   { app, domain, since } | null                          the open interval
-//   extension: sites:<r>: { range, from, to, total, domains, buckets }           site time only
+//   extension: sites:<r>: { range, from, to, total, domains, domainCount, buckets }  site time only
 //              site:      { domain, since } | null                 the open interval, while it has a domain
 // The shell always gets range:day (the bar shows today's total). Only domains ever go to the browser: no app names,
 // no per-app time.

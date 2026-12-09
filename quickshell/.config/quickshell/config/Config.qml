@@ -30,7 +30,7 @@ Singleton {
     property int notifTimeoutCritical: 0    // 0 = until dismissed
 
     // ── Hub ───────────────────────────────────────────────────────────────
-    property int hubIdleTimeout: 180        // seconds without input before tracking pauses
+    property int hubIdleTimeout: 480        // seconds without input before tracking pauses
 
     // ── Launcher ──────────────────────────────────────────────────────────
     property int launcherHalfLifeDays: 7    // how fast usage counts fade from the ranking
