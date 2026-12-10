@@ -1,8 +1,8 @@
 # Linked (not enabled) by install.sh: off at every boot, started and stopped from the bar's hub chevron.
 #
-# The hub's only inputs are two Unix sockets in $XDG_RUNTIME_DIR/hub and Hyprland's event socket. It needs no
-# network, no devices, no other processes and none of $HOME except its own code and its database, so that is
-# all it gets. Two layers, so a bug in Node alone isn't enough to reach the rest of the system:
+# The hub's only inputs are two Unix sockets in $XDG_RUNTIME_DIR/hub, Hyprland's event socket, and Steam's app
+# manifests (for game names). It needs no network, no devices, no other processes and none of $HOME except its own
+# code, its database and those manifests, so that is all it gets. Two layers, so a bug in Node alone isn't enough to reach the rest of the system:
 #   1. this unit: kernel-enforced (namespaces, seccomp, read-only/hidden mounts, no network namespace at all)
 #   2. Node's permission model (--permission): file and network access checks inside the runtime.
 #      One --allow-fs-* flag per path: Node 26 reads a comma-separated list as a single path.
@@ -23,6 +23,7 @@ ExecStart=/usr/bin/node \
     --allow-fs-read=%S/hub \
     --allow-fs-read=%t/hub \
     --allow-fs-read=%t/hypr \
+    --allow-fs-read=%h/.local/share/Steam/steamapps/appmanifest_* \
     --allow-fs-write=%S/hub \
     --allow-fs-write=%t/hub \
     --allow-net \
@@ -39,7 +40,10 @@ Restart=on-failure
 RestartSec=3
 TimeoutStopSec=5
 
-# Files: everything read-only, $HOME hidden except the hub's code (read-only), its state and its sockets
+# Files: everything read-only, $HOME hidden except the hub's code (read-only), its state and its sockets, and
+# Steam's library folder (read-only, `-`: Steam may not be installed) without its games, Proton prefixes (saves,
+# launcher logins) and caches. What is left there is the app manifests and libraryfolders.vdf; Node's
+# --allow-fs-read above narrows that to the manifests.
 RuntimeDirectory=hub
 RuntimeDirectoryMode=0700
 StateDirectory=hub
@@ -47,7 +51,11 @@ StateDirectoryMode=0700
 UMask=0077
 ProtectSystem=strict
 ProtectHome=tmpfs
-BindReadOnlyPaths=%h/dotfiles/hub %t/hypr
+BindReadOnlyPaths=%h/dotfiles/hub %t/hypr -%h/.local/share/Steam/steamapps
+InaccessiblePaths=-%h/.local/share/Steam/steamapps/common -%h/.local/share/Steam/steamapps/compatdata \
+    -%h/.local/share/Steam/steamapps/shadercache -%h/.local/share/Steam/steamapps/workshop \
+    -%h/.local/share/Steam/steamapps/downloading -%h/.local/share/Steam/steamapps/temp \
+    -%h/.local/share/Steam/steamapps/sourcemods
 PrivateTmp=yes
 PrivateDevices=yes
 NoExecPaths=/
