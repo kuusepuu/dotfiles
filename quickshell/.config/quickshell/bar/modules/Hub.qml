@@ -22,10 +22,13 @@ Chevron {
     BarPopup {
         id: popup
         target: root
+        wantsKeyboard: true             // the search box
 
         HubView {
             s: root.s
             accent: Theme.teal
+            open: popup.open
+            onCloseRequested: popup.open = false
         }
     }
 }

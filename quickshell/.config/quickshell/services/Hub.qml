@@ -5,8 +5,8 @@ import Quickshell.Io
 import Quickshell.Wayland
 import qs.config
 import "../lib/backoff.mjs" as Backoff
-import "../lib/format.mjs" as Format
 import "../lib/protocol.mjs" as Protocol
+import "../lib/usage.mjs" as Usage
 
 // Client for the hub server (~/dotfiles/hub): starts/stops its systemd user unit and mirrors its state.
 // The unit is never enabled, so the hub is off after every boot. "On" means the socket is connected.
@@ -18,27 +18,16 @@ Singleton {
     readonly property bool on: status === "on"
     property string error: ""
 
-    // Mirrored server state (see hub/shared/protocol.mjs)
-    property var today: null                // closed intervals only: { day, total, apps, domains }
-    property var week: null                 // closed intervals only: { from, total, days, apps, domains }
+    // Mirrored server state (see hub/shared/protocol.mjs), closed intervals only
+    property var ranges: ({})               // "range:<r>" → { range, from, to, total, apps, domains, appCount, domainCount, buckets }
     property var current: null              // the open interval: { app, domain, since }
+    // The range the popup shows, "" while it is closed. The hub sends range:day always, the rest only while viewed.
+    property string viewing: ""
 
     // The open interval grows between patches; a once-a-minute clock is enough for minute precision
     property real now: Date.now() / 1000
-    readonly property real liveSecs: on && current ? Math.max(0, now - Math.max(current.since, Format.dayStart())) : 0
-    readonly property real todayTotal: (today?.total ?? 0) + liveSecs
-    readonly property var apps: merge(today?.apps, current?.app)
-    readonly property var domains: merge(today?.domains, current?.domain)
-    // The open interval counts toward the week from wherever it started inside it
-    readonly property real weekLiveSecs: on && current && week ? Math.max(0, now - Math.max(current.since, week.from)) : 0
-    readonly property real weekTotal: (week?.total ?? 0) + weekLiveSecs
-    readonly property var weekApps: merge(week?.apps, current?.app, weekLiveSecs)
-    readonly property var weekDomains: merge(week?.domains, current?.domain, weekLiveSecs)
-    // Oldest first, today last; the open interval's share of today goes to today
-    readonly property var weekDays: (week?.days ?? []).map((d, i, all) => ({
-                name: Format.weekday(d.day),
-                secs: d.secs + (i === all.length - 1 ? liveSecs : 0)
-            }))
+    readonly property var day: live(ranges["range:day"] ?? null)
+    readonly property real todayTotal: day?.total ?? 0
 
     property int _attempts: 0
 
@@ -71,36 +60,54 @@ Singleton {
         else start();
     }
 
-    // A closed-interval list plus the open interval's `live` seconds for `name`, sorted
-    function merge(list, name, live = liveSecs) {
-        const out = (list ?? []).map(u => ({ name: u.name, secs: u.secs }));
-        if (name && live > 0) {
-            const u = out.find(x => x.name === name);
-            if (u) u.secs += live;
-            else out.push({ name, secs: live });
-        }
-        return out.sort((a, b) => b.secs - a.secs);
+    // Shows a range in the popup: the hub starts sending it. null when the popup closes.
+    function view(range) {
+        viewing = range ?? "";
+        _sendView();
+    }
+
+    // A range's closed totals with the open interval added, on this side's clock (shared with the extension)
+    function live(data) {
+        if (!data) return null;
+        const since = on && current ? current.since : null;
+        const secs = Usage.openSecs(since, data.from, data.to, now);
+        const apps = Usage.withOpen(data.apps, current?.app, secs);
+        const domains = Usage.withOpen(data.domains, current?.domain, secs);
+        return {
+            range: data.range,
+            from: data.from,
+            to: data.to,
+            total: data.total + secs,
+            apps: apps,
+            domains: domains,
+            // The lists stop at the hub's MAX_LIST, the counts don't; plus the open one, if it's new
+            appCount: data.appCount + apps.length - data.apps.length,
+            domainCount: data.domainCount + domains.length - data.domains.length,
+            buckets: Usage.bucketsWithOpen(data.buckets, data.to, since, now),
+        };
     }
 
     function _receive(line) {
         const m = Protocol.decode(line, ["snapshot", "patch"]);
         if (!m) return;
         if (m.t === "snapshot") {
-            for (const k of ["today", "week", "current"]) _apply(k, m.state[k]);
-        } else {
-            _apply(m.key, m.value);
+            const next = {};
+            for (const k of Object.keys(m.state)) if (k.startsWith("range:")) next[k] = m.state[k];
+            ranges = next;
+            current = m.state.current ?? null;
+        } else if (m.key.startsWith("range:")) {
+            const next = Object.assign({}, ranges);
+            next[m.key] = m.value;
+            ranges = next;              // a new object, so bindings see the change
+        } else if (m.key === "current") {
+            current = m.value;
         }
         now = Date.now() / 1000;
     }
 
-    function _apply(key, value) {
-        if (key === "today") today = value;
-        else if (key === "week") week = value;
-        else if (key === "current") current = value;
-    }
-
     function _clear() {
-        today = week = current = null;
+        ranges = {};
+        current = null;
     }
 
     function _retry() {
@@ -121,6 +128,12 @@ Singleton {
         socket.flush();
     }
 
+    function _sendView() {
+        if (!socket.connected) return;
+        socket.write(Protocol.encode({ t: "view", range: viewing || null }));
+        socket.flush();
+    }
+
     Socket {
         id: socket
         path: `${Quickshell.env("XDG_RUNTIME_DIR")}/${Protocol.SOCKET_DIR}/${Protocol.SHELL_SOCKET}`
@@ -132,6 +145,7 @@ Singleton {
                 root.status = "on";
                 root._attempts = 0;
                 root._sendIdle();
+                if (root.viewing) root._sendView();     // a popup that stayed open through a restart
             } else {
                 root._clear();
                 // Lost while running: systemd restarts it on failure, so keep trying for a bit
@@ -172,7 +186,8 @@ Singleton {
         onTriggered: root.now = Date.now() / 1000
     }
 
-    // Idle time isn't activity. Inhibitors (e.g. fullscreen video) count as active.
+    // Idle time isn't activity. Wayland idle inhibitors (mpv, games) count as active. Firefox's wake lock goes to
+    // hypridle over D-Bus instead, so the hub hears of a playing tab from the extension.
     IdleMonitor {
         id: idle
         enabled: root.on
