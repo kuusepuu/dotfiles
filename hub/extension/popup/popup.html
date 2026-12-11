@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>hub</title>
+    <link rel="stylesheet" href="popup.css">
+    <!-- Extension pages run no inline script: everything is in popup.js -->
+    <script type="module" src="popup.js"></script>
+</head>
+<body data-state="connecting">
+    <p id="status" role="status">Connecting to the hub…</p>
+
+    <main>
+        <p id="now" class="line" hidden>
+            <span id="now-site"></span>
+            <hub-duration id="now-time"></hub-duration>
+        </p>
+
+        <hub-tabs id="range" value="day" aria-label="Range">
+            <button value="day">Day</button>
+            <button value="week">Week</button>
+            <button value="month">Month</button>
+            <button value="year">Year</button>
+            <button value="all">All</button>
+        </hub-tabs>
+
+        <label class="search">
+            <span class="glyph" aria-hidden="true">󰍉</span>
+            <input id="search" type="search" placeholder="Search sites" autocomplete="off" spellcheck="false">
+        </label>
+
+        <h2><span id="title">Today</span> <hub-duration id="total" class="total">–</hub-duration></h2>
+        <hub-usage-list id="breakdown" compact hidden></hub-usage-list>
+
+        <h2 class="sites">Sites <span id="count" class="total"></span></h2>
+        <hub-usage-list id="sites">
+            <span slot="empty" id="empty">No sites yet.</span>
+        </hub-usage-list>
+    </main>
+</body>
+</html>
