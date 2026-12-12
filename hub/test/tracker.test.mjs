@@ -39,8 +39,8 @@ function setup() {
         db,
         tracker,
         seen,
-        apps: () => Object.fromEntries(db.usage(0, 2 ** 31).apps.map((a) => [a.name, a.secs])),
-        domains: () => Object.fromEntries(db.usage(0, 2 ** 31).domains.map((a) => [a.name, a.secs])),
+        apps: () => Object.fromEntries(db.range([0, 2 ** 31]).apps.map((a) => [a.name, a.secs])),
+        domains: () => Object.fromEntries(db.range([0, 2 ** 31]).domains.map((a) => [a.name, a.secs])),
         [Symbol.dispose]() {
             tracker[Symbol.dispose]();
             db[Symbol.dispose]();
@@ -59,19 +59,6 @@ test("focus changes become intervals; the open one is published as current", () 
     assert.deepEqual(t.apps(), { kitty: 60, zed: 30 });
     assert.equal(t.seen.current, null);
     assert.equal(t.seen["range:day"].total, 90);
-});
-
-test("a blip shorter than the merge gap doesn't split an interval", () => {
-    using t = setup();
-    t.tracker.setFocus("kitty");
-    advance(20_000);
-    t.tracker.setFocus(null);
-    advance(1_000);
-    t.tracker.setFocus("kitty");
-    advance(20_000);
-    t.tracker.setFocus(null);
-    assert.equal(t.db.usage(0, 2 ** 31).apps.length, 1);
-    assert.deepEqual(t.apps(), { kitty: 41 });
 });
 
 test("domains are credited only while the browser has focus", () => {
@@ -252,7 +239,7 @@ async function dbFile() {
  */
 function appsIn(path) {
     using db = openDb(path);
-    return Object.fromEntries(db.usage(0, 2 ** 31).apps.map((a) => [a.name, a.secs]));
+    return Object.fromEntries(db.range([0, 2 ** 31]).apps.map((a) => [a.name, a.secs]));
 }
 
 test("a hub that dies with an interval open loses at most one heartbeat of it", async () => {

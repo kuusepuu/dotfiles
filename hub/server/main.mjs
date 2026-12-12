@@ -34,13 +34,7 @@ process.once("SIGTERM", stop).once("SIGINT", stop);
     await mkdir(dataDir, { recursive: true, mode: 0o700 });
     const config = loadConfig();
     const db = stack.use(openDb(`${dataDir}/hub.db`));
-    // Steam games are recorded by name. Time recorded under the window class (before a game's manifest could be
-    // read, or before the hub named games) is moved to the name now.
-    const steam = new SteamNames(steamApps);
-    for (const app of db.apps()) {
-        const name = await steam.name(app);
-        if (name !== app) db.rename(app, name);
-    }
+    const steam = new SteamNames(steamApps); // Steam games are recorded by name, not by window class
     // A range key is computed when a client first asks for it. Only clients call refresh, and they can't
     // connect before the listeners below exist, by which time the tracker does.
     const state = new State({ current: null, site: null }, { refresh: (key) => tracker.publish(key) });

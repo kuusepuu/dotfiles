@@ -12,8 +12,8 @@ Node's standard library alone, and on the browser's own web components. `jsconfi
 ```
 shared/        the library: protocol, formatting, usage, backoff. Used by the server, the extension and the shell
                (everything but retry.mjs is QML-safe: no async, no `catch {}`)
-server/        main.mjs, the socket servers, the tracker, and sources/ (hypr.mjs, steam.mjs); SQLite log in
-               ~/.local/state/hub/hub.db
+server/        main.mjs, the socket servers, the tracker, db.mjs (see Storage), and sources/ (hypr.mjs,
+               steam.mjs)
 manifest.json  the Firefox add-on (MV3). Its root is hub/ itself so that it can load shared/: Firefox won't load
                add-on files through a symlink that leads out of the add-on's folder
 extension/     the add-on's code: background.js reports the active tab's domain over native messaging;
@@ -47,8 +47,17 @@ only this user can open:
   only finds what made the list.
 - Hyprland's event socket reports focus changes. Nothing is polled.
 - Steam games are recorded by name. Proton gives each game's window the class `steam_app_<id>`, and Steam's
-  `appmanifest_<id>.acf` in its default library names the app. At startup the hub also renames time recorded under
-  such a class. A game in another library keeps its class.
+  `appmanifest_<id>.acf` in its default library names the app. A game in another library keeps its class.
+
+## Storage
+
+`~/.local/state/hub/hub.db` (SQLite) holds the seconds of focus per app and per site, per local day: `app_days`
+and `site_days`, with the names in `apps` and `sites`. Every range the popups show is made of whole days, so that is
+the finest grain any query needs. A range reads one row per app or site per day, however often focus moved, and the
+time of day isn't kept.
+
+An interval is added when it closes, split at local midnights. Until then it is held in `held`, which only the next
+start reads, so a power loss costs at most one heartbeat (30 s) of it.
 
 ## Security model
 
@@ -96,5 +105,6 @@ node --run test                                  # node:test, no dependencies
 node --run dev                                   # foreground with --watch (stop the service first: same sockets)
 journalctl --user -u hub -f
 systemd-analyze --user security hub.service
-sqlite3 ~/.local/state/hub/hub.db 'select * from intervals order by id desc limit 10'
+sqlite3 ~/.local/state/hub/hub.db "select date(day, 'unixepoch', 'localtime'), name, secs from app_days
+    join apps on apps.id = app_id order by day desc, secs desc limit 10"
 ```

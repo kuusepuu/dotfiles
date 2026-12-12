@@ -14,28 +14,18 @@ import { RANGES, rangeKey } from "#shared/protocol.mjs";
  * @property {number} start - unix ms
  */
 
-/**
- * The last interval written to the database, which the next one may extend.
- *
- * @typedef {object} Written
- * @property {number} id - its row
- * @property {string} app
- * @property {string | null} domain
- * @property {number} end - unix seconds
- */
-
 const HEARTBEAT = 30_000; // also how much of the open interval a power loss can cost
 const SUSPEND_GAP = 90_000; // timers don't fire while suspended, so a late heartbeat means we slept
-const MERGE_GAP = 2; // s: focus blips (popups, layer surfaces) shorter than this don't split an interval
 const MAX_NAME = 256; // window classes are chosen by whichever client opened the window
 const RANGE_KEYS = RANGES.flatMap((r) => [rangeKey("shell", r), rangeKey("extension", r)]);
 
 /**
- * Merges three event streams (focused window, active browser tab, idle) into one interval log, and publishes the
- * totals and the open interval to the state. Browser time is credited to a domain only while the browser itself is
- * the focused window. Idleness doesn't cut it while that tab is making sound: someone watching a video touches
- * nothing, and the browser's wake lock goes to the idle daemon over D-Bus, where the shell can't see it. For the
- * same reason, idleness that the shell dates back to the last input is never cut earlier than when the sound stopped.
+ * Merges three event streams (focused window, active browser tab, idle) into intervals of focus, records each one
+ * as it closes (see server/db.mjs), and publishes the totals and the open interval to the state. Browser time is
+ * credited to a domain only while the browser itself is the focused window. Idleness doesn't cut it while that tab is
+ * making sound: someone watching a video touches nothing, and the browser's wake lock goes to the idle daemon over
+ * D-Bus, where the shell can't see it. For the same reason, idleness that the shell dates back to the last input is
+ * never cut earlier than when the sound stopped.
  *
  * A range's totals are computed only while some client gets its key (see `State#watched`), and by {@link publish}
  * when one starts to: a popup that shows "All" costs nothing while it is closed.
@@ -54,8 +44,6 @@ export class Tracker {
     #idle = false;
     /** @type {Open | null} */
     #open = null;
-    /** @type {Written | null} */
-    #last = null;
     #beat = Date.now();
     /** @type {ReturnType<typeof setInterval>} */
     #heartbeat;
@@ -150,8 +138,7 @@ export class Tracker {
     }
 
     /**
-     * Writes the open interval, extending the last row instead when it is the same app and domain coming back
-     * within {@link MERGE_GAP}.
+     * Closes the open interval at `at` and records it.
      *
      * @param {number} at - unix ms; clamped to the interval's start
      */
@@ -159,18 +146,8 @@ export class Tracker {
         const open = this.#open;
         if (!open) return;
         this.#open = null;
-        const start = Math.floor(open.start / 1000);
-        const end = Math.floor(Math.max(at, open.start) / 1000);
-        const last = this.#last;
-        if (last && last.app === open.app && last.domain === open.domain && start - last.end <= MERGE_GAP) {
-            this.#db.extend(last.id, end);
-            last.end = end;
-        } else if (end > start) {
-            const id = this.#db.insert(start, end, open.app, open.domain);
-            this.#last = { id, app: open.app, domain: open.domain, end };
-        } else {
-            this.#db.release(); // insert and extend release it themselves
-        }
+        const end = Math.max(at, open.start);
+        this.#db.add(Math.floor(open.start / 1000), Math.floor(end / 1000), open.app, open.domain);
         this.#publishWatched();
     }
 
