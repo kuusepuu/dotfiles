@@ -29,6 +29,11 @@ Singleton {
     readonly property var day: live(ranges["range:day"] ?? null)
     readonly property real todayTotal: day?.total ?? 0
 
+    // The focused window's class, "" while nothing has focus. The hub hears of focus from here and has no Hyprland
+    // socket of its own: Hyprland's command socket runs any command it is sent, and the hub is sandboxed.
+    readonly property string focused: ToplevelManager.activeToplevel?.appId ?? ""
+    onFocusedChanged: _sendFocus()
+
     property int _attempts: 0
 
     function start() {
@@ -120,6 +125,12 @@ Singleton {
         retry.restart();
     }
 
+    function _sendFocus() {
+        if (!socket.connected) return;
+        socket.write(Protocol.encode({ t: "focus", app: focused || null }));
+        socket.flush();
+    }
+
     function _sendIdle() {
         if (!socket.connected) return;
         const msg = { t: "idle", idle: idle.isIdle };
@@ -144,6 +155,7 @@ Singleton {
             if (connected) {
                 root.status = "on";
                 root._attempts = 0;
+                root._sendFocus();
                 root._sendIdle();
                 if (root.viewing) root._sendView();     // a popup that stayed open through a restart
             } else {

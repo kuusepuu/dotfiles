@@ -54,7 +54,11 @@ test("shell: snapshot on connect, patches after, idle messages in, count tracked
     const idles = [];
     /** @type {number[]} */
     const counts = [];
-    await using _server = await serveShell(`${dir}/shell.sock`, state, (i, s) => idles.push([i, s]), (n) => counts.push(n));
+    await using _server = await serveShell(`${dir}/shell.sock`, state, {
+        focus: () => {},
+        idle: (i, s) => idles.push([i, s]),
+        count: (n) => counts.push(n),
+    });
 
     const sock = await connect(`${dir}/shell.sock`);
     const it = lines(sock);
@@ -72,9 +76,30 @@ test("shell: snapshot on connect, patches after, idle messages in, count tracked
     assert.deepEqual(counts, [1, 0]);
 });
 
+test("shell: focus is handed on in order, each one awaited before the next message is read", async () => {
+    const state = new State({ "range:day": null, current: null });
+    /** @type {(string | null)[]} */
+    const seen = [];
+    await using _server = await serveShell(`${dir}/shell5.sock`, state, {
+        // The first lookup is the slowest: were they not awaited in turn, "kitty" would land after "firefox"
+        focus: async (app) => {
+            await wait(app === "kitty" ? 40 : 0);
+            seen.push(app);
+        },
+        idle: (idle) => seen.push(`idle:${idle}`),
+        count: () => {},
+    });
+    const sock = await connect(`${dir}/shell5.sock`);
+    sock.write(encode({ t: "focus", app: "kitty" }) + encode({ t: "focus", app: "firefox" })
+        + encode({ t: "focus", app: "" }) + encode({ t: "idle", idle: true }) + encode({ t: "focus", app: null }));
+    await wait(120);
+    assert.deepEqual(seen, ["kitty", "firefox", "idle:true", null]); // "" isn't a class: dropped
+    sock.destroy();
+});
+
 test("shell: view adds the range's key while the popup shows it, and null takes it away", async () => {
     const state = new State({ "range:day": 1, current: null, "range:month": { total: 30 }, "sites:month": 0 });
-    await using _server = await serveShell(`${dir}/shell4.sock`, state, () => {}, () => {});
+    await using _server = await serveShell(`${dir}/shell4.sock`, state, { focus: () => {}, idle: () => {}, count: () => {} });
     const sock = await connect(`${dir}/shell4.sock`);
     const it = lines(sock);
     await next(it); // snapshot

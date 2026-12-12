@@ -5,7 +5,10 @@
 //
 // server → shell      { t: "snapshot", state }            on connect, NDJSON over shell.sock
 //                     { t: "patch", key, value }          replaces state[key]
-// shell → server      { t: "idle", idle, since? }         since = unix ms the idle period began
+// shell → server      { t: "focus", app }                 the focused window's class (Wayland app id), null when
+//                                                         nothing has focus. The shell reports it, not Hyprland:
+//                                                         the hub's sandbox gets no Hyprland socket (see README)
+//                     { t: "idle", idle, since? }         since = unix ms the idle period began
 //                     { t: "view", range }                the range the popup shows; null when it closes
 // extension → server  { t: "tab", domain, playing }       native messaging (Firefox frames it) over ext.sock;
 //                                                         the active tab's domain, null for non-web/private, and
@@ -75,6 +78,7 @@ const HOSTNAME = /^[a-z0-9._:\[\]-]{1,253}$/;
 const validators = {
     snapshot: (m) => typeof m.state === "object" && m.state !== null ? { t: "snapshot", state: m.state } : null,
     patch: (m) => isStr(m.key) && "value" in m ? { t: "patch", key: m.key, value: m.value } : null,
+    focus: (m) => m.app === null || (isStr(m.app) && m.app !== "") ? { t: "focus", app: m.app } : null,
     idle: (m) =>
         typeof m.idle === "boolean" && (m.since === undefined || Number.isFinite(m.since))
             ? { t: "idle", idle: m.idle, since: m.since }

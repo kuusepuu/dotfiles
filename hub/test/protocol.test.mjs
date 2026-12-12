@@ -60,6 +60,14 @@ test("tab must say whether it is playing, as a boolean", () => {
     }
 });
 
+test("focus takes a window class, or null when nothing has focus", () => {
+    for (const app of ["kitty", "steam_app_2073850", "a,b <b>", null]) {
+        assert.deepEqual(decode(encode({ t: "focus", app }), ["focus"]), { t: "focus", app });
+    }
+    for (const app of ["", undefined, 42, {}, [], true]) assert.equal(decode(encode({ t: "focus", app })), null, String(app));
+    assert.equal(decode(encode({ t: "focus", app: "kitty" }), ["tab", "watch", "view"]), null); // not from the extension
+});
+
 test("view takes only the known ranges, or null", () => {
     for (const range of RANGES) assert.deepEqual(decode(encode({ t: "view", range }), ["idle", "view"]), { t: "view", range });
     for (const range of ["decade", "Day", "", "__proto__", "toString", 1, {}, [], undefined]) {

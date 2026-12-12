@@ -77,28 +77,38 @@ function viewKeys(client, range) {
 }
 
 /**
- * Serves the shell over newline-delimited JSON: it gets the state (a snapshot, then patches) and sends idle changes
- * and the range its popup shows.
+ * What the shell reports, as {@link serveShell} hands it on.
+ *
+ * @typedef {object} ShellHandlers
+ * @property {(app: string | null) => void | Promise<void>} focus - the focused window's class, `null` when nothing
+ *   has focus. Awaited before the shell's next message is read, so a lookup in it can't reorder them.
+ * @property {(idle: boolean, since?: number) => void} idle - whether the user is idle, and since when
+ * @property {(n: number) => void} count - how many shells are connected, whenever that changes
+ */
+
+/**
+ * Serves the shell over newline-delimited JSON: it gets the state (a snapshot, then patches) and sends the focused
+ * window, idle changes and the range its popup shows.
  *
  * @param {string} path
  * @param {State} state
- * @param {(idle: boolean, since?: number) => void} onIdle
- * @param {(n: number) => void} onCount - called with how many shells are connected, whenever that changes
+ * @param {ShellHandlers} on
  * @returns {Promise<AsyncDisposable>}
  */
-export async function serveShell(path, state, onIdle, onCount) {
+export async function serveShell(path, state, on) {
     let count = 0;
     return listen(path, 8, async (sock) => {
-        onCount(++count);
+        on.count(++count);
         try {
             using sub = state.subscribe((line) => push(sock, line), SHELL_KEYS);
             for await (const line of lines(sock, 4096)) {
-                const m = decode(line, ["idle", "view"]);
-                if (m?.t === "idle") onIdle(m.idle, m.since);
+                const m = decode(line, ["focus", "idle", "view"]);
+                if (m?.t === "focus") await on.focus(m.app);
+                else if (m?.t === "idle") on.idle(m.idle, m.since);
                 else if (m?.t === "view") sub.setKeys(viewKeys("shell", m.range));
             }
         } finally {
-            onCount(--count);
+            on.count(--count);
         }
     });
 }
@@ -139,7 +149,7 @@ export async function serveExtension(path, state, onTab) {
                 }
             }
         } finally {
-            // The domain stays: its time is only credited while Hyprland says the browser has focus. Nothing plays
+            // The domain stays: its time is only credited while the shell says the browser has focus. Nothing plays
             // in a browser that's gone, though. If another Firefox has reported since, its report stands.
             if (reporter === sock) {
                 reporter = null;

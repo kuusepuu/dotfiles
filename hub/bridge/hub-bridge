@@ -3,4 +3,5 @@
 # extension opens, and talks length-prefixed JSON over stdin and stdout; the hub reads and writes that framing
 # itself, so this is only a pipe to its socket, both ways. -N passes Firefox closing stdin on to the hub, so the
 # bridge exits with the port; when the hub is off, nc exits at once and the extension retries later.
-exec nc -NU "${XDG_RUNTIME_DIR:?}/hub/ext.sock"
+# By full path, not through Firefox's PATH: the flags are openbsd-netcat's.
+exec /usr/bin/nc -NU "${XDG_RUNTIME_DIR:?}/hub/ext.sock"

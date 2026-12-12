@@ -1,11 +1,13 @@
 # Linked (not enabled) by install.sh: off at every boot, started and stopped from the bar's hub chevron.
 #
-# The hub's only inputs are two Unix sockets in $XDG_RUNTIME_DIR/hub, Hyprland's event socket, and Steam's app
-# manifests (for game names). It needs no network, no devices, no other processes and none of $HOME except its own
-# code, its database and those manifests, so that is all it gets. Two layers, so a bug in Node alone isn't enough to reach the rest of the system:
+# The hub's only inputs are two Unix sockets in $XDG_RUNTIME_DIR/hub and Steam's app manifests (for game names). It
+# needs no network, no devices, no other processes and none of $HOME except its own code, its database and those
+# manifests, so that is all it gets. Two layers, so a bug in Node alone isn't enough to reach the rest of the system:
 #   1. this unit: kernel-enforced (namespaces, seccomp, read-only/hidden mounts, no network namespace at all)
 #   2. Node's permission model (--permission): file and network access checks inside the runtime.
 #      One --allow-fs-* flag per path: Node 26 reads a comma-separated list as a single path.
+# No Hyprland socket, not even read-only: a read-only mount doesn't stop connect(), and Hyprland's command socket runs
+# any command it is sent (dispatch exec). The shell reports the focused window instead.
 # --jitless turns off V8's JIT compilers, the usual home of V8 exploits; it is what lets
 # MemoryDenyWriteExecute= forbid writable+executable memory. The hub does a few events a second, it won't notice.
 #
@@ -14,7 +16,10 @@
 Description=hub: activity tracking for the Quickshell bar
 
 [Service]
-ExecStart=/usr/bin/node \
+# env -i: Node gets these three variables and nothing else from the session. A deny-list misses some: NODE_OPTIONS can
+# preload code, LD_* can swap libraries, and OPENSSL_CONF is read at startup (a bad one crashes Node).
+ExecStart=/usr/bin/env -i HOME=%h RUNTIME_DIRECTORY=%t/hub STATE_DIRECTORY=%S/hub \
+    /usr/bin/node \
     --permission \
     --allow-fs-read=%h/dotfiles/hub/package.json \
     --allow-fs-read=%h/dotfiles/hub/config.json \
@@ -22,7 +27,6 @@ ExecStart=/usr/bin/node \
     --allow-fs-read=%h/dotfiles/hub/shared \
     --allow-fs-read=%S/hub \
     --allow-fs-read=%t/hub \
-    --allow-fs-read=%t/hypr \
     --allow-fs-read=%h/.local/share/Steam/steamapps/appmanifest_* \
     --allow-fs-write=%S/hub \
     --allow-fs-write=%t/hub \
@@ -34,8 +38,6 @@ ExecStart=/usr/bin/node \
     --no-addons \
     --max-old-space-size=32 \
     %h/dotfiles/hub/server/main.mjs
-# Nothing from the session may change how Node starts (NODE_OPTIONS can preload code, LD_* can swap libraries)
-UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS NODE_REPL_EXTERNAL_MODULE LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=5
@@ -51,7 +53,7 @@ StateDirectoryMode=0700
 UMask=0077
 ProtectSystem=strict
 ProtectHome=tmpfs
-BindReadOnlyPaths=%h/dotfiles/hub %t/hypr -%h/.local/share/Steam/steamapps
+BindReadOnlyPaths=%h/dotfiles/hub -%h/.local/share/Steam/steamapps
 InaccessiblePaths=-%h/.local/share/Steam/steamapps/common -%h/.local/share/Steam/steamapps/compatdata \
     -%h/.local/share/Steam/steamapps/shadercache -%h/.local/share/Steam/steamapps/workshop \
     -%h/.local/share/Steam/steamapps/downloading -%h/.local/share/Steam/steamapps/temp \
@@ -59,7 +61,7 @@ InaccessiblePaths=-%h/.local/share/Steam/steamapps/common -%h/.local/share/Steam
 PrivateTmp=yes
 PrivateDevices=yes
 NoExecPaths=/
-ExecPaths=/usr/bin/node /usr/lib
+ExecPaths=/usr/bin/env /usr/bin/node /usr/lib
 
 # Network: a namespace of its own with nothing in it, and only AF_UNIX sockets can be created at all
 PrivateNetwork=yes

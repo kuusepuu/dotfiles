@@ -6,7 +6,7 @@ import raw from "../config.json" with { type: "json" };
  * The hub's settings, from config.json.
  *
  * @typedef {object} Config
- * @property {Set<string>} browsers - Hyprland window classes whose time is split by tab domain
+ * @property {Set<string>} browsers - window classes whose time is split by tab domain
  */
 
 /**
