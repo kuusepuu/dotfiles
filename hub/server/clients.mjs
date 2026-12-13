@@ -10,19 +10,25 @@ import { frame, frames, lines, log } from "./util.mjs";
 
 const MAX_BACKLOG = 1 << 20; // bytes queued to a client that stopped reading before it is dropped
 
+// How a connection ends with nothing wrong, so nothing to log: the peer went away with data unsent or unread
+// (ECONNRESET, EPIPE: the shell killed at logout), or the hub closed it itself (a premature close, and ECANCELED for
+// a write still pending: the hub stopping, or `push` dropping a client, which logs why).
+const ENDED = new Set(["ECONNRESET", "EPIPE", "ERR_STREAM_PREMATURE_CLOSE", "ECANCELED"]);
+
 // Both peers reach the hub only through Unix sockets in $XDG_RUNTIME_DIR/hub (mode 0700, this user only).
 // There is no TCP listener at all: web pages and other users have nothing to connect to.
 
 /**
  * Listens on a Unix socket and runs `handle` for each connection, at most `max` at a time. The connection is
- * destroyed when `handle` returns or throws, so a peer that breaks the protocol is just cut off.
+ * destroyed when `handle` returns or throws, so a peer that breaks the protocol is just cut off, and logged.
  *
+ * @param {string} name - the client, for the log
  * @param {string} path
  * @param {number} max - connections over this are closed right after they are accepted
  * @param {(sock: net.Socket) => Promise<void>} handle
  * @returns {Promise<AsyncDisposable>} closes the server and every connection, then removes the socket file
  */
-async function listen(path, max, handle) {
+async function listen(name, path, max, handle) {
     await rm(path, { force: true }); // stale socket from a crash or a dev run
     /** @type {Set<net.Socket>} */
     const conns = new Set();
@@ -30,7 +36,9 @@ async function listen(path, max, handle) {
         conns.add(sock);
         sock.on("error", () => {}); // resets surface through the iterator in `handle`; nothing else to do
         handle(sock)
-            .catch((err) => log("conn", `${path}: ${err.message}`))
+            .catch((err) => {
+                if (!ENDED.has(err.code)) log("conn", `${name}: ${err.message}`);
+            })
             .finally(() => {
                 conns.delete(sock);
                 sock.destroy();
@@ -54,12 +62,17 @@ async function listen(path, max, handle) {
  * Writes to a client, or drops it once it has stopped reading: a client that falls {@link MAX_BACKLOG} bytes behind
  * is disconnected instead of having patches buffered for it forever.
  *
+ * @param {string} name - the client, for the log
  * @param {net.Socket} sock
  * @param {string | Buffer} data
  */
-function push(sock, data) {
-    if (sock.writableLength > MAX_BACKLOG) sock.destroy();
-    else sock.write(data);
+function push(name, sock, data) {
+    // Dropped already: the patches set in the same tick as the one that dropped it still come here
+    if (sock.destroyed) return;
+    if (sock.writableLength > MAX_BACKLOG) {
+        log("conn", `${name}: over ${MAX_BACKLOG} bytes unread, dropped`);
+        sock.destroy();
+    } else sock.write(data);
 }
 
 /**
@@ -97,10 +110,10 @@ function viewKeys(client, range) {
  */
 export async function serveShell(path, state, on) {
     let count = 0;
-    return listen(path, 8, async (sock) => {
+    return listen("shell", path, 8, async (sock) => {
         on.count(++count);
         try {
-            using sub = state.subscribe((line) => push(sock, line), SHELL_KEYS);
+            using sub = state.subscribe((line) => push("shell", sock, line), SHELL_KEYS);
             for await (const line of lines(sock, 4096)) {
                 const m = decode(line, ["focus", "idle", "view"]);
                 if (m?.t === "focus") await on.focus(m.app);
@@ -127,7 +140,7 @@ export async function serveExtension(path, state, onTab) {
     /** @type {net.Socket | null} the connection that reported the tab the hub has now */
     let reporter = null;
     // The background page (one per Firefox that has the add-on) and a popup or two
-    return listen(path, 4, async (sock) => {
+    return listen("extension", path, 4, async (sock) => {
         using stack = new DisposableStack();
         /** @type {Subscription | undefined} */
         let sub;
@@ -175,5 +188,5 @@ function pushFrame(sock, line) {
         sock.destroy();
         return;
     }
-    push(sock, data);
+    push("extension", sock, data);
 }

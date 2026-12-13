@@ -115,6 +115,45 @@ test("shell: view adds the range's key while the popup shows it, and null takes 
     sock.destroy();
 });
 
+test("the log has a client that breaks the protocol or stops reading, not one that just goes away", async (t) => {
+    const logs = t.mock.method(console, "log", () => {});
+    const state = new State({ "range:day": null, current: null });
+    /** @type {net.Socket[]} */
+    const socks = [];
+    {
+        await using _server = await serveShell(`${dir}/shell6.sock`, state, { focus: () => {}, idle: () => {}, count: () => {} });
+        const client = async () => {
+            const sock = await connect(`${dir}/shell6.sock`);
+            sock.on("error", () => {});
+            socks.push(sock);
+            return sock;
+        };
+
+        const leaves = await client();
+        leaves.resume().end();
+        await once(leaves, "close");
+
+        const rambles = await client();
+        rambles.resume().write("x".repeat(5000)); // no newline
+        await once(rambles, "close");
+
+        // Once the socket buffers are full, the hub queues patches for it, up to 1 MiB
+        (await client()).pause();
+        for (let i = 0; i < 40; i++) state.set("range:day", "x".repeat(100_000) + i);
+        state.set("range:day", null);
+        await wait(50);
+
+        (await client()).resume(); // still connected as the hub stops
+        await wait(50);
+    }
+    await wait(50);
+    for (const s of socks) s.destroy();
+    assert.deepEqual(logs.mock.calls.map((c) => c.arguments.join(" ")), [
+        "[conn] shell: line longer than 4096",
+        `[conn] shell: over ${1 << 20} bytes unread, dropped`,
+    ]);
+});
+
 test("extension: frames in, anything malformed or oversize cuts the connection", async () => {
     /** @type {[string | null, boolean][]} */
     const tabs = [];

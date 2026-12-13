@@ -6,7 +6,7 @@
     "engines": { "node": ">=24" },
     "imports": { "#shared/*": "./shared/*" },
     "scripts": {
-        "dev": "mkdir -pm 700 \"$XDG_RUNTIME_DIR/hub\" \"$XDG_RUNTIME_DIR/dev-hub\" && STATE_DIRECTORY=\"$XDG_RUNTIME_DIR/dev-hub\" node --permission --allow-fs-read=package.json --allow-fs-read=config.json --allow-fs-read=server --allow-fs-read=shared --allow-fs-read=\"$XDG_RUNTIME_DIR/dev-hub\" --allow-fs-write=\"$XDG_RUNTIME_DIR/dev-hub\" --allow-fs-read=\"$XDG_RUNTIME_DIR/hub\" --allow-fs-write=\"$XDG_RUNTIME_DIR/hub\" --allow-fs-read=\"$HOME/.local/share/Steam/steamapps/appmanifest_*\" --allow-net --jitless --disable-warning=ExperimentalWarning server/main.mjs",
-        "test": "node --test --test-reporter=spec test/"
+        "dev": "mkdir -pm 700 \"$XDG_RUNTIME_DIR/hub\" \"$XDG_RUNTIME_DIR/dev-hub\" && STATE_DIRECTORY=\"$XDG_RUNTIME_DIR/dev-hub\" node --permission --allow-fs-read=package.json --allow-fs-read=config.json --allow-fs-read=server --allow-fs-read=shared --allow-fs-read=\"$XDG_RUNTIME_DIR/dev-hub\" --allow-fs-write=\"$XDG_RUNTIME_DIR/dev-hub\" --allow-fs-read=\"$XDG_RUNTIME_DIR/hub\" --allow-fs-write=\"$XDG_RUNTIME_DIR/hub\" --allow-fs-read=\"$HOME/.local/share/Steam/steamapps/appmanifest_*\" --allow-net --jitless --disallow-code-generation-from-strings --disable-proto=throw --no-addons --max-old-space-size=32 --disable-warning=ExperimentalWarning server/main.mjs",
+        "test": "node --jitless --disallow-code-generation-from-strings --disable-proto=throw --no-addons --max-old-space-size=32 --disable-warning=ExperimentalWarning --test --test-reporter=spec test/"
     }
 }

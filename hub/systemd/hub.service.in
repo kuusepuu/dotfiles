@@ -71,11 +71,12 @@ PrivateDevices=yes
 NoExecPaths=/
 ExecPaths=/usr/bin/env /usr/bin/node /usr/lib
 
-# Network: a namespace of its own with nothing in it, and only AF_UNIX sockets can be created at all
+# Network: a namespace of its own with nothing in it, and only AF_UNIX sockets can be created at all. No
+# IPAddressDeny=: a user manager can't apply it (that takes root; it warns at every boot and goes on without), though
+# systemd-analyze counts it all the same. With no IP to reach, there is nothing for it to do.
 PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 PrivateIPC=yes
-IPAddressDeny=any
 
 # Privileges and kernel
 PrivateUsers=yes

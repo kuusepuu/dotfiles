@@ -21,7 +21,7 @@ extension/     the add-on's code: background.js reports the active tab's domain 
 bridge/        the native-messaging host: a one-line pipe between Firefox and the hub's socket
 systemd/       hub.service.in: the sandbox. install.sh fills in this folder's path and installs it (never enabled)
 install.sh     installs the unit and registers the native-messaging host (the dotfiles' setup-shell.sh runs it)
-test/          node:test
+test/          node:test; hub.test.mjs starts the hub as hub.service does and drives it through the real bridge
 ```
 
 ## How it talks
@@ -95,8 +95,10 @@ work with:
   - Node starts with `HOME`, `RUNTIME_DIRECTORY` and `STATE_DIRECTORY` and nothing else (`env -i`). Nothing in the
     session's environment can change how it starts (`NODE_OPTIONS`, `LD_PRELOAD`, `OPENSSL_CONF`, …).
 
-  `systemd-analyze --user security hub.service` rates it 0.2 (SAFE). The score can't tell what a reachable socket
-  does: it gave the same 0.2 while Hyprland's command socket was reachable, and again while Docker's and libvirt's were.
+  `systemd-analyze --user security hub.service` rates it 0.4 (SAFE). The one thing it marks is the missing
+  `IPAddressDeny=`, which a user unit can't apply (systemd warns and goes on without it); with no network namespace
+  there is no IP to deny. The score can't tell what a reachable socket does either: it gave the same score while
+  Hyprland's command socket was reachable, and again while Docker's and libvirt's were.
 - **Sandbox, layer 2**: Node's permission model (`--permission`), with one `--allow-fs-*` flag per path. In
   Steam's folder, only `appmanifest_*` files can be read. It follows symlinks, so a link named like a manifest
   would be read wherever it points; layer 1 is what hides everything such a link could point to.
@@ -119,7 +121,7 @@ work with:
 ## Development
 
 ```
-node --run test                                  # node:test, no dependencies
+node --run test                                  # node:test, no dependencies, with the service's runtime flags
 node --run dev                                   # in the foreground (stop the service first: same sockets)
 journalctl --user -u hub -f
 systemd-analyze --user security hub.service
@@ -132,6 +134,11 @@ there), so anything the service would refuse fails here too. It listens on the r
 add-on connect to it, but its database is a scratch one in `$XDG_RUNTIME_DIR/dev-hub`: empty at first, gone at
 logout, and the real one is never touched. To develop against real data, copy it in first:
 `sqlite3 ~/.local/state/hub/hub.db ".backup $XDG_RUNTIME_DIR/dev-hub/hub.db"`.
+
+The tests run with the service's runtime flags too (`--jitless`, `--disable-proto=throw` and the rest, but not
+`--permission`): those change what code may do, so code that passes without them could fail in the hub.
+`test/hub.test.mjs` runs the service's own command line, permissions and all, in scratch folders, and fails when the
+dev or test script falls behind the flags in `systemd/hub.service.in`.
 
 - There is no `--watch`: it needs `--allow-child-process`, which the hub would then have too.
 - The folder isn't `hub-dev`: Node 26 refuses access to an allowed folder (`…/hub`) itself when another allowed path
