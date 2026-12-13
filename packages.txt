@@ -6,8 +6,11 @@ polkit-gnome
 qt5-wayland
 qt6-wayland
 
-# Shell (bar, launcher, notifications, OSD, power menu) & wallpaper
+# Shell (bar, launcher, notifications, OSD, power menu) & wallpaper. The bar reads the battery from upower and the
+# network from NetworkManager
 quickshell
+upower
+networkmanager
 hyprpaper
 
 # Hub server (hub/): Node runs it, nc bridges Firefox to its socket
@@ -104,10 +107,9 @@ opencode
 # Firewall (nftables/etc/nftables.conf)
 nftables
 
-# Docker
-docker
-docker-compose
-docker-buildx
+# Containers: rootless Podman, no daemon and no root-equivalent group (`podman compose` runs podman-compose)
+podman
+podman-compose
 
 # Printer
 hplip
