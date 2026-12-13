@@ -8,7 +8,7 @@ import "../lib/backoff.mjs" as Backoff
 import "../lib/protocol.mjs" as Protocol
 import "../lib/usage.mjs" as Usage
 
-// Client for the hub server (~/dotfiles/hub): starts/stops its systemd user unit and mirrors its state.
+// Client for the hub server (hub/ in the dotfiles): starts/stops its systemd user unit and mirrors its state.
 // The unit is never enabled, so the hub is off after every boot. "On" means the socket is connected.
 Singleton {
     id: root
@@ -185,7 +185,7 @@ Singleton {
                     root._retry();
                 } else {
                     root.status = "error";
-                    root.error = "systemctl couldn't start hub.service (is it linked?)";
+                    root.error = "systemctl couldn't start hub.service (is it installed? run setup-shell.sh)";
                 }
             }
         }
