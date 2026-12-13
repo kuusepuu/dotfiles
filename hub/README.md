@@ -19,8 +19,8 @@ extension/     the add-on's code: background.js reports the active tab's domain 
                popup/ shows the time per site, built from components/ (<hub-duration>, <hub-usage-list>,
                <hub-tabs>)
 bridge/        the native-messaging host: a one-line pipe between Firefox and the hub's socket
-systemd/       hub.service: the sandbox. Linked (never enabled) by install.sh
-install.sh     links the unit and registers the native-messaging host (the dotfiles' install.sh runs it)
+systemd/       hub.service.in: the sandbox. install.sh fills in this folder's path and installs it (never enabled)
+install.sh     installs the unit and registers the native-messaging host (the dotfiles' setup-shell.sh runs it)
 test/          node:test
 ```
 
@@ -69,7 +69,10 @@ work with:
 - **What it can reach**: its own two sockets, its database and Steam's app manifests. Nothing it can connect to runs
   commands. That is why focus comes from the shell: Hyprland's command socket runs whatever it is sent (`dispatch
   hl.dsp.exec_cmd(…)`), outside any sandbox, and a read-only mount doesn't stop a `connect()`. When the hub still
-  read Hyprland's events itself, code running inside its sandbox could use that socket to get out.
+  read Hyprland's events itself, code running inside its sandbox could use that socket to get out. `/run` is hidden
+  for the same reason: system daemons keep their sockets there, and libvirt's and Docker's give root to their group.
+  The sandbox can't drop the user's groups (it only shows them as 65534) and the kernel still honors them, so while
+  `/run` was visible, a user in either group could have been made root from inside the hub.
 - **What it parses**: newline-delimited JSON capped at 4 KiB per line, and native-messaging frames whose length is
   checked before the body is buffered. Invalid UTF-8 is rejected, not repaired. Every message is rebuilt from an
   allow-list of fields (`decode`/`validate` in `shared/protocol.mjs`; the popup checks what the hub sends it the
@@ -80,11 +83,12 @@ work with:
   all, so the popup, which holds the site history, couldn't send it anywhere even through a bug. It shows names as
   text (`textContent`), never as markup.
 - **Supply chain**: no dependencies. Node comes from pacman.
-- **Sandbox, layer 1**: `systemd/hub.service`. The kernel enforces it:
+- **Sandbox, layer 1**: `systemd/hub.service.in`. The kernel enforces it:
   - there is no network namespace;
   - only AF_UNIX sockets can be created;
   - `$HOME` is hidden except the hub's code (read-only), its state, and Steam's library folder (read-only, minus the
     games, the Proton prefixes and the caches);
+  - `/run` is empty except the hub's own socket folder, so no system daemon's socket is in reach;
   - seccomp filters system calls;
   - there are no capabilities and no exec;
   - memory is never both writable and executable;
@@ -92,7 +96,7 @@ work with:
     session's environment can change how it starts (`NODE_OPTIONS`, `LD_PRELOAD`, `OPENSSL_CONF`, …).
 
   `systemd-analyze --user security hub.service` rates it 0.2 (SAFE). The score can't tell what a reachable socket
-  does: it gave the same 0.2 while Hyprland's command socket was still reachable.
+  does: it gave the same 0.2 while Hyprland's command socket was reachable, and again while Docker's and libvirt's were.
 - **Sandbox, layer 2**: Node's permission model (`--permission`), with one `--allow-fs-*` flag per path. In
   Steam's folder, only `appmanifest_*` files can be read. It follows symlinks, so a link named like a manifest
   would be read wherever it points; layer 1 is what hides everything such a link could point to.
@@ -103,7 +107,11 @@ work with:
 
 ## Setup
 
-- `install.sh` links the unit and registers the native-messaging host. It is safe to run again.
+- `install.sh` writes the unit to `~/.config/systemd/user/hub.service` with this folder's real path filled in
+  (`@HUB@`), and registers the native-messaging host. It is safe to run again; rerun it after editing
+  `systemd/hub.service.in`. The folder's path can't hold spaces or `%`, which systemd would split or expand.
+  `../setup-shell.sh` sets up the shell and the hub together, and runs this (see
+  [`docs/shell.md`](../docs/shell.md)).
 - **Firefox**: for development, open `about:debugging`, choose _Load Temporary Add-on_, and pick `manifest.json`.
   To install it permanently, sign it as unlisted (`web-ext sign --channel=unlisted`). The package needs only
   `manifest.json`, `extension/` and `shared/`.

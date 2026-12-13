@@ -1,13 +1,18 @@
-# Linked (not enabled) by install.sh: off at every boot, started and stopped from the bar's hub chevron.
+# Written by the hub's install.sh from systemd/hub.service.in, with the hub folder's path in place of the placeholder:
+# edit that and rerun install.sh. Never enabled: off at every boot, started and stopped from the bar's hub chevron.
 #
 # The hub's only inputs are two Unix sockets in $XDG_RUNTIME_DIR/hub and Steam's app manifests (for game names). It
-# needs no network, no devices, no other processes and none of $HOME except its own code, its database and those
-# manifests, so that is all it gets. Two layers, so a bug in Node alone isn't enough to reach the rest of the system:
+# needs no network, no devices, no other processes and none of $HOME or /run except its own code, its database, its
+# sockets and those manifests, so that is all it gets. Two layers, so a bug in Node alone isn't enough to reach the
+# rest of the system:
 #   1. this unit: kernel-enforced (namespaces, seccomp, read-only/hidden mounts, no network namespace at all)
 #   2. Node's permission model (--permission): file and network access checks inside the runtime.
 #      One --allow-fs-* flag per path: Node 26 reads a comma-separated list as a single path.
-# No Hyprland socket, not even read-only: a read-only mount doesn't stop connect(), and Hyprland's command socket runs
-# any command it is sent (dispatch exec). The shell reports the focused window instead.
+# No socket that runs commands, not even read-only: a read-only mount doesn't stop connect().
+#   - Hyprland's command socket runs any command it is sent (dispatch exec). The shell reports the focused window
+#     instead.
+#   - System daemons' sockets in /run: libvirt's and Docker's give root to their group. PrivateUsers= doesn't drop the
+#     user's groups, it only shows them as 65534, and the kernel still honors them. So /run is hidden (see Files).
 # --jitless turns off V8's JIT compilers, the usual home of V8 exploits; it is what lets
 # MemoryDenyWriteExecute= forbid writable+executable memory. The hub does a few events a second, it won't notice.
 #
@@ -21,10 +26,10 @@ Description=hub: activity tracking for the Quickshell bar
 ExecStart=/usr/bin/env -i HOME=%h RUNTIME_DIRECTORY=%t/hub STATE_DIRECTORY=%S/hub \
     /usr/bin/node \
     --permission \
-    --allow-fs-read=%h/dotfiles/hub/package.json \
-    --allow-fs-read=%h/dotfiles/hub/config.json \
-    --allow-fs-read=%h/dotfiles/hub/server \
-    --allow-fs-read=%h/dotfiles/hub/shared \
+    --allow-fs-read=@HUB@/package.json \
+    --allow-fs-read=@HUB@/config.json \
+    --allow-fs-read=@HUB@/server \
+    --allow-fs-read=@HUB@/shared \
     --allow-fs-read=%S/hub \
     --allow-fs-read=%t/hub \
     --allow-fs-read=%h/.local/share/Steam/steamapps/appmanifest_* \
@@ -37,7 +42,7 @@ ExecStart=/usr/bin/env -i HOME=%h RUNTIME_DIRECTORY=%t/hub STATE_DIRECTORY=%S/hu
     --disable-proto=throw \
     --no-addons \
     --max-old-space-size=32 \
-    %h/dotfiles/hub/server/main.mjs
+    @HUB@/server/main.mjs
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=5
@@ -53,7 +58,10 @@ StateDirectoryMode=0700
 UMask=0077
 ProtectSystem=strict
 ProtectHome=tmpfs
-BindReadOnlyPaths=%h/dotfiles/hub -%h/.local/share/Steam/steamapps
+# /run is an empty read-only tmpfs; ProtectHome= and RuntimeDirectory= put back only /run/user/<uid>/hub. Hiding all of
+# it, rather than listing sockets to hide, is the same allow-list as env -i: a list would miss the next daemon.
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=@HUB@ -%h/.local/share/Steam/steamapps
 InaccessiblePaths=-%h/.local/share/Steam/steamapps/common -%h/.local/share/Steam/steamapps/compatdata \
     -%h/.local/share/Steam/steamapps/shadercache -%h/.local/share/Steam/steamapps/workshop \
     -%h/.local/share/Steam/steamapps/downloading -%h/.local/share/Steam/steamapps/temp \
