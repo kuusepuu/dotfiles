@@ -1,21 +1,121 @@
 import QtQuick
+import QtQuick.Controls
+import Quickshell
 import qs.config
 import qs.services
 import qs.widgets
 import "../lib/format.mjs" as Format
 
-// Hub controls + tracked time: today, or the last 7 days
+// Hub controls + tracked time over a calendar range: range tabs, a search box, the range's breakdown (days or
+// months), and its apps and sites side by side. Every list scrolls past a fixed number of rows, so the popup's
+// height is bounded however much has been tracked. ⇥ / ⇧⇥ change the range, Esc clears the search, then closes.
 Column {
     id: root
 
     property real s: 1
     property color accent: Theme.teal
-    property string tab: "today"            // today · week
-    readonly property real w: Math.round(300 * s)
+    property bool open: false               // the popup is showing: only then does the hub send the range
+    property string tab: "day"
+
+    readonly property var tabs: [["day", "Day"], ["week", "Week"], ["month", "Month"], ["year", "Year"], ["all", "All"]]
+    readonly property real w: Math.round(560 * s)
+    readonly property real gap: Math.round(18 * s)          // between the Apps and Sites columns
+    readonly property real rail: Math.round(12 * s)         // kept free at the right of each list for its scroll bar
+    readonly property int maxListRows: 8
+    readonly property int maxBreakdownRows: 7
+
+    // The range with the open interval added; null until the hub has sent it
+    readonly property var stats: Hub.live(Hub.ranges[`range:${tab}`] ?? null)
+    readonly property string query: search.text
+    readonly property var allApps: stats?.apps ?? []
+    readonly property var allDomains: stats?.domains ?? []
+    // Both columns are as many rows tall as the longer list (before the search), up to maxListRows
+    readonly property int listRows: Math.max(1, Math.min(maxListRows, Math.max(allApps.length, allDomains.length)))
+
+    // Breakdown rows: the whole period, rows still to come included
+    readonly property var rows: {
+        const d = stats;
+        if (!d || tab === "day") return [];
+        const b = d.buckets;
+        return b.map((x, i) => {
+            const next = i + 1 < b.length ? b[i + 1].at : d.to;
+            return {
+                at: x.at,
+                label: Format.bucketLabel(tab, x.at),
+                secs: x.secs,
+                future: x.at > Hub.now,
+                current: x.at <= Hub.now && Hub.now < next,
+            };
+        });
+    }
+    readonly property int currentRow: rows.findIndex(r => r.current)
+    readonly property real rowMax: Math.max(1, ...rows.map(r => r.secs))
+
+    // The breakdown's row height, from the font, so the list is exactly n rows tall
+    readonly property real lineH: Math.ceil(small.height) + Math.round(6 * s)
+
+    property bool _placed: false
+
+    signal closeRequested
+
+    function cycle(d) {
+        const i = tabs.findIndex(t => t[0] === tab);
+        tab = tabs[(i + d + tabs.length) % tabs.length][0];
+    }
+
+    // Scrolls the breakdown to the current row and the lists to the top, once the range is here
+    function _place() {
+        apps.toTop();
+        sites.toTop();
+        if (rows.length === 0) return;      // not here yet (or Day): onRowsChanged comes back
+        _placed = true;
+        breakdown.forceLayout();
+        breakdown.positionViewAtIndex(Math.max(0, currentRow), ListView.Contain);
+    }
+
+    onOpenChanged: {
+        if (open) {
+            Hub.view(tab);
+            _placed = false;
+            Qt.callLater(_place);
+            search.focusInput();
+        } else {
+            Hub.view(null);
+            search.clear();
+        }
+    }
+    onTabChanged: {
+        if (open) Hub.view(tab);
+        _placed = false;
+        Qt.callLater(_place);
+    }
+    onRowsChanged: if (open && !_placed) Qt.callLater(_place)
+    onQueryChanged: {
+        apps.toTop();
+        sites.toTop();
+    }
 
     spacing: Math.round(8 * s)
 
-    // ── Header: status + power ─────────────────────────────────────────────
+    FontMetrics {
+        id: small
+        font.family: Theme.font
+        font.pixelSize: Math.round(Theme.fontSizeSmall * root.s)
+    }
+
+    TextMetrics {
+        id: labelMetrics
+        font: small.font
+        text: "Nov 2026"
+    }
+
+    TextMetrics {
+        id: timeMetrics
+        font: small.font
+        text: "888h 88m"
+    }
+
+    // ── Header: status, restart, power ─────────────────────────────────────
     Item {
         width: root.w
         height: power.height
@@ -42,6 +142,14 @@ Column {
             }
 
             IconButton {
+                s: root.s
+                text: Icons.reboot
+                accent: Theme.subtext0
+                visible: Hub.on || Hub.status === "error"
+                onClicked: Hub.restart()
+            }
+
+            IconButton {
                 id: power
                 s: root.s
                 text: Icons.power
@@ -61,196 +169,128 @@ Column {
         text: Hub.status === "error" ? Hub.error : "Nothing is tracked while the hub is off."
     }
 
-    // ── Today | Week ───────────────────────────────────────────────────────
-    Column {
+    // ── Range tabs + search ────────────────────────────────────────────────
+    ChevronTabs {
         visible: Hub.on
-        spacing: root.spacing
-
-        Rule {}
-
-        Row {
-            spacing: Math.round(6 * root.s)
-
-            Repeater {
-                model: [["today", "Today"], ["week", "Week"]]
-
-                IconButton {
-                    required property var modelData
-                    s: root.s
-                    size: Theme.fontSizeSmall
-                    text: modelData[1]
-                    accent: root.tab === modelData[0] ? root.accent : Theme.subtext0
-                    active: root.tab === modelData[0]
-                    onClicked: root.tab = modelData[0]
-                }
-            }
-        }
+        s: root.s
+        model: root.tabs
+        current: root.tab
+        accent: root.accent
+        stripWidth: root.w
+        onSelected: id => root.tab = id
     }
 
-    // ── Today ──────────────────────────────────────────────────────────────
-    Column {
-        visible: Hub.on && root.tab === "today"
-        spacing: root.spacing
-
-        Heading {
-            title: "Today"
-            value: Format.formatDuration(Hub.todayTotal)
+    SearchField {
+        id: search
+        visible: Hub.on
+        width: root.w
+        s: root.s
+        accent: root.accent
+        placeholder: "Search apps and sites    ⇥ next range"
+        keyFilter: e => {
+            if (e.key === Qt.Key_Tab) root.cycle(1);
+            else if (e.key === Qt.Key_Backtab) root.cycle(-1);
+            else return false;
+            return true;
         }
+        onEscaped: root.closeRequested()
+    }
 
-        Repeater {
-            model: Hub.apps.slice(0, 6)
-            Usage { color: root.accent; max: Hub.apps[0]?.secs ?? 1 }
-        }
+    // ── The range: total, then the breakdown ───────────────────────────────
+    Item {
+        visible: Hub.on
+        width: root.w
+        height: titleLabel.implicitHeight
 
         Label {
-            visible: Hub.apps.length === 0
+            id: titleLabel
             s: root.s
-            size: Theme.fontSizeSmall
-            text: "Nothing yet."
-            color: Theme.subtext0
-        }
-
-        Heading {
-            visible: Hub.domains.length > 0
-            title: "Sites"
-        }
-
-        Repeater {
-            model: Hub.domains.slice(0, 5)
-            Usage { color: Theme.sapphire; max: Hub.domains[0]?.secs ?? 1 }
-        }
-    }
-
-    // ── Week: the last 7 days, today last ──────────────────────────────────
-    Column {
-        id: weekView
-
-        readonly property real dayMax: Math.max(1, ...Hub.weekDays.map(d => d.secs))
-
-        visible: Hub.on && root.tab === "week"
-        spacing: root.spacing
-
-        Heading {
-            title: "Last 7 days"
-            value: Format.formatDuration(Hub.weekTotal)
-        }
-
-        Repeater {
-            model: Hub.weekDays
-            Usage { color: Theme.lavender; max: weekView.dayMax }
-        }
-
-        Heading {
-            visible: Hub.weekApps.length > 0
-            title: "Apps"
-        }
-
-        Repeater {
-            model: Hub.weekApps.slice(0, 6)
-            Usage { color: root.accent; max: Hub.weekApps[0]?.secs ?? 1 }
-        }
-
-        Heading {
-            visible: Hub.weekDomains.length > 0
-            title: "Sites"
-        }
-
-        Repeater {
-            model: Hub.weekDomains.slice(0, 5)
-            Usage { color: Theme.sapphire; max: Hub.weekDomains[0]?.secs ?? 1 }
-        }
-    }
-
-    // ── Footer ─────────────────────────────────────────────────────────────
-    Rule {}
-
-    Row {
-        spacing: Math.round(6 * root.s)
-
-        IconButton {
-            s: root.s
-            size: Theme.fontSizeSmall
-            text: `${Icons.reboot}  Restart`
-            accent: Theme.subtext0
-            onClicked: Hub.restart()
-        }
-    }
-
-    component Rule: Rectangle {
-        width: root.w
-        height: 1
-        color: Theme.surface1
-    }
-
-    component Heading: Item {
-        property string title
-        property string value
-
-        width: root.w
-        height: headingLabel.implicitHeight
-
-        Label {
-            id: headingLabel
-            s: root.s
-            text: parent.title
+            text: root.stats ? Format.rangeTitle(root.tab, root.stats.from) : root.tabs.find(t => t[0] === root.tab)[1]
             color: root.accent
             font.bold: true
         }
 
         Label {
             anchors.right: parent.right
+            anchors.rightMargin: root.rail
             s: root.s
-            text: parent.value
+            text: root.stats ? Format.formatDuration(root.stats.total) : "–"
             font.bold: true
         }
     }
 
-    // name ······ duration, over a bar scaled to the top entry
-    component Usage: Column {
-        id: usage
+    ListView {
+        id: breakdown
 
-        required property var modelData
-        property real max: 1
-        property color color: root.accent
+        readonly property int shown: Math.min(root.maxBreakdownRows, root.rows.length)
 
+        visible: Hub.on && root.rows.length > 0
         width: root.w
-        spacing: Math.round(3 * root.s)
+        height: shown * root.lineH + Math.max(0, shown - 1) * spacing
+        spacing: Math.round(1 * root.s)
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        model: ScriptModel {
+            values: root.rows
+            objectProp: "at"
+        }
+
+        delegate: HubBreakdownRow {
+            width: breakdown.width - root.rail
+            height: root.lineH
+            s: root.s
+            max: root.rowMax
+            labelWidth: Math.ceil(labelMetrics.advanceWidth) + Math.round(12 * root.s)
+            timeWidth: Math.ceil(timeMetrics.advanceWidth)
+        }
+
+        ScrollBar.vertical: ThinScrollBar {
+            s: root.s
+            accent: Theme.lavender
+        }
+    }
+
+    // ── Apps | Sites ───────────────────────────────────────────────────────
+    Row {
+        visible: Hub.on && root.stats !== null
+        spacing: 0
+
+        HubUsageColumn {
+            id: apps
+            width: (root.w - root.gap) / 2
+            s: root.s
+            title: "Apps"
+            all: root.allApps
+            count: root.stats?.appCount ?? 0
+            query: root.query
+            rows: root.listRows
+            rail: root.rail
+            color: root.accent
+        }
 
         Item {
-            width: parent.width
-            height: nameLabel.implicitHeight
+            width: root.gap
+            height: parent.height
 
-            Label {
-                id: nameLabel
-                width: parent.width - durLabel.implicitWidth - Math.round(8 * root.s)
-                s: root.s
-                size: Theme.fontSizeSmall
-                elide: Text.ElideRight
-                text: usage.modelData.name
-            }
-
-            Label {
-                id: durLabel
-                anchors.right: parent.right
-                s: root.s
-                size: Theme.fontSizeSmall
-                text: Format.formatDuration(usage.modelData.secs)
-                color: Theme.subtext0
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 1
+                height: parent.height
+                color: Theme.surface1
             }
         }
 
-        Rectangle {
-            width: parent.width
-            height: Math.max(2, Math.round(4 * root.s))
-            radius: height / 2
-            color: Theme.surface0
-
-            Rectangle {
-                width: parent.width * Math.min(1, usage.modelData.secs / Math.max(1, usage.max))
-                height: parent.height
-                radius: parent.radius
-                color: usage.color
-            }
+        HubUsageColumn {
+            id: sites
+            width: (root.w - root.gap) / 2
+            s: root.s
+            title: "Sites"
+            all: root.allDomains
+            count: root.stats?.domainCount ?? 0
+            query: root.query
+            rows: root.listRows
+            rail: root.rail
+            color: Theme.sapphire
         }
     }
 }

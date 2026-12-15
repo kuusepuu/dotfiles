@@ -29,21 +29,18 @@ grep -v '^\s*#' "$DOTFILES_DIR/packages.txt" | grep -v '^\s*$' \
     | sudo pacman -Syu --needed -
 
 echo "==> Stowing dotfiles..."
-STOW_PACKAGES=(backgrounds environment-d fastfetch fish gtk hyprland hyprland-session hyprpaper kitty mise quickshell starship thunar xdg infra opencode)
+# quickshell isn't here: setup-shell.sh links it
+STOW_PACKAGES=(backgrounds environment-d fastfetch fish gtk hyprland hyprland-session hyprpaper kitty mise starship thunar xdg infra opencode)
 for pkg in "${STOW_PACKAGES[@]}"; do
     echo "    stow: $pkg"
-    stow --adopt -v -t "$HOME" -d "$DOTFILES_DIR" "$pkg" && git -C "$DOTFILES_DIR" checkout -- "$pkg" 2>/dev/null || true
+    flags=()
+    # It holds ~/.config/systemd/user, where systemctl --user writes its links (enable, the hub's unit): with one
+    # folded link for the directory they would land in this repo
+    [ "$pkg" = hyprland-session ] && flags=(--no-folding)
+    stow --adopt "${flags[@]}" -v -t "$HOME" -d "$DOTFILES_DIR" "$pkg" && git -C "$DOTFILES_DIR" checkout -- "$pkg" 2>/dev/null || true
 done
 
-echo "==> Linking the hub unit (not enabled: started from the bar)..."
-[ -e "$HOME/.config/systemd/user/hub.service" ] || systemctl --user link "$DOTFILES_DIR/hub/systemd/hub.service"
-
-# Lets the hub extension (and only it) start hub/bridge/hub-bridge. Firefox uses XDG paths while ~/.mozilla
-# doesn't exist, so don't create that.
-echo "==> Registering the hub's Firefox native-messaging host..."
-mkdir -p "$HOME/.config/mozilla/native-messaging-hosts"
-sed "s|@BRIDGE@|$DOTFILES_DIR/hub/bridge/hub-bridge|" "$DOTFILES_DIR/hub/bridge/hub.json.in" \
-    > "$HOME/.config/mozilla/native-messaging-hosts/hub.json"
+bash "$DOTFILES_DIR/setup-shell.sh"
 
 echo "==> Reloading systemd user units..."
 systemctl --user daemon-reload
@@ -78,6 +75,13 @@ sudo install -Dm644 "$DOTFILES_DIR/greetd/etc/systemd/system/greetd.service.d/ov
     /etc/systemd/system/greetd.service.d/override.conf
 sudo systemctl daemon-reload
 
+# Replaces only its own `inet host` table, so libvirt's rules are untouched (see the file's header)
+echo "==> Installing firewall..."
+sudo nft -c -f "$DOTFILES_DIR/nftables/etc/nftables.conf"
+sudo install -Dm644 "$DOTFILES_DIR/nftables/etc/nftables.conf" /etc/nftables.conf
+sudo systemctl enable nftables.service
+sudo systemctl restart nftables.service
+
 bash "$DOTFILES_DIR/setup-oo7.sh"
 
 echo "==> Enabling greetd..."
@@ -85,11 +89,6 @@ sudo systemctl enable greetd.service
 
 echo "==> Enabling system services..."
 sudo systemctl enable --now bluetooth.service lactd.service cups.service
-
-echo "==> Setting up Docker..."
-sudo systemctl enable --now docker.service
-sudo usermod -aG docker "$USER"
-echo "    Added $USER to docker group (re-login to apply)"
 
 echo "==> Installing mise tools..."
 mise install

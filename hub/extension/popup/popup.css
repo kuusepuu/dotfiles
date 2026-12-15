@@ -1,0 +1,168 @@
+/* Catppuccin Mocha, like the bar (and the Catppuccin Firefox theme) */
+:root {
+    color-scheme: dark;
+    --base: #1e1e2e;
+    --mantle: #181825;
+    --surface0: #313244;
+    --surface1: #45475a;
+    --surface2: #585b70;
+    --overlay0: #6c7086;
+    --subtext0: #a6adc8;
+    --text: #cdd6f4;
+    --sapphire: #74c7ec;
+    --lavender: #b4befe;
+    --teal: #94e2d5;
+    --accent: var(--sapphire);
+
+    font: 13px/18px "CaskaydiaCove Nerd Font Propo", system-ui, sans-serif;
+    color: var(--text);
+    background: var(--base);
+}
+
+body {
+    box-sizing: border-box;
+    width: 360px;
+    margin: 0;
+    padding: 12px 14px 14px;
+}
+
+/* Everything in it stays under Firefox's 600px popup limit: the lists scroll instead */
+main {
+    display: grid;
+    gap: 8px;
+}
+
+h2 {
+    display: flex;
+    justify-content: space-between;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent);
+}
+
+h2.sites {
+    padding-top: 8px;
+    border-top: 1px solid var(--surface1);
+}
+
+.total,
+#now-time {
+    color: var(--text);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+#count {
+    color: var(--subtext0);
+    font-weight: normal;
+}
+
+.line {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0;
+}
+
+#now-site {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--accent);
+}
+
+#now-site::before {
+    content: "● ";
+    color: var(--teal);
+}
+
+/* The components' styling API */
+hub-tabs {
+    --hub-accent: var(--accent);
+    --hub-fill: var(--base);
+    --hub-text: var(--text);
+    --hub-muted: var(--subtext0);
+}
+
+hub-usage-list {
+    --hub-accent: var(--accent);
+    --hub-muted: var(--subtext0);
+    --hub-track: var(--surface0);
+    --hub-rows: 8;
+}
+
+#breakdown {
+    --hub-accent: var(--lavender);
+    --hub-rows: 7;
+    --hub-label-width: 5.5em;
+}
+
+/* Until it is defined, its slotted fallback would show as loose text, and the tabs as plain buttons */
+hub-usage-list:not(:defined),
+hub-tabs:not(:defined) {
+    visibility: hidden;
+}
+
+/* The search box: a chevron notched at both ends, like the bar's clock. As in <hub-tabs>, the outline is an
+   accent layer clipped to the chevron and the fill a second one inset by the border width, with
+   ki = k × (h − 2·bw) / h so the slants stay parallel: h 30px, bw 2px, k 11px → ki ≈ 9.5px. */
+.search {
+    --k: 11px;
+    --ki: 9.5px;
+    --bw: 2px;
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 calc(var(--k) + 8px);
+    background: color-mix(in srgb, var(--accent) 50%, transparent);
+    clip-path: polygon(0 0, 100% 0, calc(100% - var(--k)) 50%, 100% 100%, 0 100%, var(--k) 50%);
+    cursor: text;
+}
+
+.search::before {
+    content: "";
+    position: absolute;
+    inset: var(--bw);
+    z-index: -1;
+    background: var(--mantle);
+    clip-path: polygon(calc(var(--k) - var(--ki)) 0, calc(100% - var(--k) + var(--ki)) 0, calc(100% - var(--k)) 50%,
+        calc(100% - var(--k) + var(--ki)) 100%, calc(var(--k) - var(--ki)) 100%, var(--k) 50%);
+}
+
+.search:focus-within {
+    background: var(--accent);
+}
+
+.search .glyph {
+    color: var(--accent);
+    font-size: 15px;
+}
+
+.search input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+}
+
+.search input::placeholder {
+    color: var(--overlay0);
+}
+
+#status {
+    margin: 0;
+    color: var(--subtext0);
+}
+
+body:not([data-state="on"]) main,
+body[data-state="on"] #status {
+    display: none;
+}

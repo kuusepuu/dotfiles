@@ -6,6 +6,8 @@ import qs.services
 
 // Popup that drops down from a bar chevron. hoverMode: opens while the chevron (or the popup) is hovered;
 // otherwise open/toggle it from a click and it closes on outside click.
+// wantsKeyboard: the popup has a text field. Hyprland gives the keyboard to an arbitrary surface of a focus grab,
+// so such a popup holds the grab alone and the bar is outside it: a click on the bar closes the popup.
 PopupWindow {
     id: popup
 
@@ -13,13 +15,17 @@ PopupWindow {
     property bool hoverMode: false
     property bool open: false
     property color accent: target.accent
+    property bool wantsKeyboard: false
     default property alias content: inner.data
 
     readonly property real s: target.s
     readonly property real padding: Math.round(12 * s)
     readonly property real slide: Math.round(10 * s)
+    property real _clearedAt: 0
 
     function toggle() {
+        // The click on our own chevron that ended a keyboard grab, if Hyprland passes it on, only closes
+        if (!open && wantsKeyboard && Date.now() - _clearedAt < 300) return;
         open = !open;
     }
 
@@ -73,8 +79,11 @@ PopupWindow {
 
     HyprlandFocusGrab {
         active: popup.open && !popup.hoverMode
-        windows: [popup, popup.target.QsWindow.window]
-        onCleared: popup.open = false
+        windows: popup.wantsKeyboard ? [popup] : [popup, popup.target.QsWindow.window]
+        onCleared: {
+            popup._clearedAt = Date.now();
+            popup.open = false;
+        }
     }
 
     Rectangle {

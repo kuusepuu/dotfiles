@@ -2,17 +2,23 @@
 import { endianness } from "node:os";
 import { StringDecoder } from "node:string_decoder";
 
-/** @typedef {AsyncIterable<Buffer>} ByteStream  a net.Socket, or any async iterable of Buffers (tests) */
+/**
+ * A `net.Socket`, or any async iterable of Buffers (in tests).
+ *
+ * @typedef {AsyncIterable<Buffer>} ByteStream
+ */
 
 /**
- * Splits a byte stream into lines (without the "\n"). Throws, which ends the caller's `for await` and with it
- * the connection, when a peer sends more than `max` characters without a newline.
+ * Splits a byte stream into lines, without the `"\n"`. Multi-byte characters split across chunks stay intact.
+ *
  * @param {ByteStream} stream
- * @param {number} [max]
+ * @param {number} [max=1048576] - the longest line allowed, in characters
  * @returns {AsyncGenerator<string, void, void>}
+ * @throws {RangeError} when the peer sends more than `max` characters without a newline. That ends the caller's
+ *   `for await`, and with it the connection.
  */
 export async function* lines(stream, max = 1 << 20) {
-    const utf8 = new StringDecoder("utf8"); // keeps multi-byte characters split across chunks intact
+    const utf8 = new StringDecoder("utf8");
     let buf = "";
     for await (const chunk of stream) {
         buf += utf8.write(chunk);
@@ -24,14 +30,21 @@ export async function* lines(stream, max = 1 << 20) {
 }
 
 // Native messaging frames lengths in the host's byte order (little-endian on x86 and arm64)
-const readLength = endianness() === "LE" ? "readUInt32LE" : "readUInt32BE";
+const LE = endianness() === "LE";
+const readLength = LE ? "readUInt32LE" : "readUInt32BE";
+const writeLength = LE ? "writeUInt32LE" : "writeUInt32BE";
+
+/** The largest message Firefox accepts from a native-messaging host: 1 MiB. */
+export const MAX_FRAME_OUT = 1 << 20;
 
 /**
  * Splits a Firefox native-messaging stream into messages: a u32 length, then that many bytes of UTF-8 JSON.
- * Throws on a frame longer than `max` bytes (checked before buffering it) or on invalid UTF-8.
+ *
  * @param {ByteStream} stream
- * @param {number} [max]
+ * @param {number} [max=4096] - the longest frame allowed, in bytes
  * @returns {AsyncGenerator<string, void, void>}
+ * @throws {RangeError} on a frame longer than `max` bytes, checked before its body is buffered
+ * @throws {TypeError} on invalid UTF-8, which is rejected, not repaired
  */
 export async function* frames(stream, max = 4096) {
     const utf8 = new TextDecoder("utf-8", { fatal: true });
@@ -50,5 +63,26 @@ export async function* frames(stream, max = 4096) {
     }
 }
 
-/** @param {string} scope @param {...unknown} args */
+/**
+ * Frames one JSON message for Firefox: a u32 length in the host's byte order, then the UTF-8 bytes.
+ *
+ * @param {string} json
+ * @returns {Buffer}
+ * @throws {RangeError} when the message is longer than {@link MAX_FRAME_OUT} bytes, which Firefox would refuse
+ */
+export function frame(json) {
+    const body = Buffer.from(json, "utf8");
+    if (body.length > MAX_FRAME_OUT) throw new RangeError(`frame of ${body.length} bytes`);
+    const out = Buffer.allocUnsafe(4 + body.length);
+    out[writeLength](body.length, 0);
+    body.copy(out, 4);
+    return out;
+}
+
+/**
+ * Logs a line to stdout (the journal, under systemd) as `[scope] …args`.
+ *
+ * @param {string} scope
+ * @param {...unknown} args
+ */
 export const log = (scope, ...args) => console.log(`[${scope}]`, ...args);

@@ -1,0 +1,19 @@
+{
+    "manifest_version": 3,
+    "name": "hub",
+    "version": "0.3.1",
+    "description": "Tells the local hub which site is in the active tab, and shows the time spent on each site.",
+    "permissions": ["tabs", "nativeMessaging", "alarms"],
+    "incognito": "not_allowed",
+    "content_security_policy": { "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'" },
+    "background": { "scripts": ["extension/background.js"], "type": "module" },
+    "action": {
+        "default_title": "hub",
+        "default_popup": "extension/popup/popup.html",
+        "default_icon": "extension/icons/hub.svg"
+    },
+    "icons": { "48": "extension/icons/hub.svg", "96": "extension/icons/hub.svg" },
+    "browser_specific_settings": {
+        "gecko": { "id": "hub@kuusepuu.dotfiles", "strict_min_version": "128.0" }
+    }
+}

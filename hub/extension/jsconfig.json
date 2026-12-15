@@ -1,0 +1,13 @@
+{
+    "compilerOptions": {
+        "checkJs": true,
+        "strict": true,
+        "noEmit": true,
+        "target": "esnext",
+        "lib": ["esnext", "dom", "dom.iterable"],
+        "types": [],
+        "module": "nodenext",
+        "moduleResolution": "nodenext"
+    },
+    "include": ["."]
+}

@@ -1,17 +1,32 @@
 // @ts-check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { frames, lines } from "../server/util.mjs";
+import { frame as encodeFrame, frames, lines, MAX_FRAME_OUT } from "../server/util.mjs";
 
-/** @param {...(string | number[] | Buffer)} parts */
+/**
+ * A byte stream that yields each part as one chunk.
+ *
+ * @param {...(string | number[] | Buffer)} parts
+ * @returns {AsyncGenerator<Buffer>}
+ */
 async function* chunks(...parts) {
     for (const p of parts) yield Buffer.isBuffer(p) ? p : Buffer.from(/** @type {any} */ (p));
 }
 
-/** @param {AsyncIterable<string>} it */
+/**
+ * Everything an async iterable yields, as an array.
+ *
+ * @param {AsyncIterable<string>} it
+ * @returns {Promise<string[]>}
+ */
 const collect = (it) => Array.fromAsync(it);
 
-/** @param {string} s */
+/**
+ * One native-messaging frame, built by hand (little-endian, as on this machine).
+ *
+ * @param {string} s
+ * @returns {Buffer}
+ */
 const frame = (s) => {
     const body = Buffer.from(s);
     const head = Buffer.alloc(4);
@@ -47,4 +62,15 @@ test("frames: an oversize length is refused before its body arrives", async () =
 test("frames: invalid UTF-8 is refused, not replaced", async () => {
     const bad = Buffer.from([2, 0, 0, 0, 0xc3, 0x28]);
     await assert.rejects(collect(frames(chunks(bad))), TypeError);
+});
+
+test("frame: what the hub sends Firefox reads back as it was, byte for byte", async () => {
+    const msgs = ['{"t":"snapshot","state":{}}', '"€ and 💡"', ""];
+    assert.deepEqual(encodeFrame(msgs[1]), frame(msgs[1])); // the same bytes as the hand-built frame
+    assert.deepEqual(await collect(frames(chunks(...msgs.map(encodeFrame)))), msgs);
+});
+
+test("frame: a message bigger than Firefox accepts is refused, not sent", () => {
+    assert.throws(() => encodeFrame("x".repeat(MAX_FRAME_OUT + 1)), RangeError);
+    assert.equal(encodeFrame("x".repeat(MAX_FRAME_OUT)).length, 4 + MAX_FRAME_OUT);
 });

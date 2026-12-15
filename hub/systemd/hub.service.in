@@ -1,0 +1,108 @@
+# Written by the hub's install.sh from systemd/hub.service.in, with the hub folder's path in place of the placeholder:
+# edit that and rerun install.sh. Never enabled: off at every boot, started and stopped from the bar's hub chevron.
+#
+# The hub's only inputs are two Unix sockets in $XDG_RUNTIME_DIR/hub and Steam's app manifests (for game names). It
+# needs no network, no devices, no other processes and none of $HOME or /run except its own code, its database, its
+# sockets and those manifests, so that is all it gets. Two layers, so a bug in Node alone isn't enough to reach the
+# rest of the system:
+#   1. this unit: kernel-enforced (namespaces, seccomp, read-only/hidden mounts, no network namespace at all)
+#   2. Node's permission model (--permission): file and network access checks inside the runtime.
+#      One --allow-fs-* flag per path: Node 26 reads a comma-separated list as a single path.
+# No socket that runs commands, not even read-only: a read-only mount doesn't stop connect().
+#   - Hyprland's command socket runs any command it is sent (dispatch exec). The shell reports the focused window
+#     instead.
+#   - System daemons' sockets in /run: libvirt's and Docker's give root to their group. PrivateUsers= doesn't drop the
+#     user's groups, it only shows them as 65534, and the kernel still honors them. So /run is hidden (see Files).
+# --jitless turns off V8's JIT compilers, the usual home of V8 exploits; it is what lets
+# MemoryDenyWriteExecute= forbid writable+executable memory. The hub does a few events a second, it won't notice.
+#
+# Audit: systemd-analyze --user security hub.service
+[Unit]
+Description=hub: activity tracking for the Quickshell bar
+
+[Service]
+# env -i: Node gets these three variables and nothing else from the session. A deny-list misses some: NODE_OPTIONS can
+# preload code, LD_* can swap libraries, and OPENSSL_CONF is read at startup (a bad one crashes Node).
+ExecStart=/usr/bin/env -i HOME=%h RUNTIME_DIRECTORY=%t/hub STATE_DIRECTORY=%S/hub \
+    /usr/bin/node \
+    --permission \
+    --allow-fs-read=@HUB@/package.json \
+    --allow-fs-read=@HUB@/config.json \
+    --allow-fs-read=@HUB@/server \
+    --allow-fs-read=@HUB@/shared \
+    --allow-fs-read=%S/hub \
+    --allow-fs-read=%t/hub \
+    --allow-fs-read=%h/.local/share/Steam/steamapps/appmanifest_* \
+    --allow-fs-write=%S/hub \
+    --allow-fs-write=%t/hub \
+    --allow-net \
+    --disable-warning=ExperimentalWarning \
+    --jitless \
+    --disallow-code-generation-from-strings \
+    --disable-proto=throw \
+    --no-addons \
+    --max-old-space-size=32 \
+    @HUB@/server/main.mjs
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=5
+
+# Files: everything read-only, $HOME hidden except the hub's code (read-only), its state and its sockets, and
+# Steam's library folder (read-only, `-`: Steam may not be installed) without its games, Proton prefixes (saves,
+# launcher logins) and caches. What is left there is the app manifests and libraryfolders.vdf; Node's
+# --allow-fs-read above narrows that to the manifests.
+RuntimeDirectory=hub
+RuntimeDirectoryMode=0700
+StateDirectory=hub
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=tmpfs
+# /run is an empty read-only tmpfs; ProtectHome= and RuntimeDirectory= put back only /run/user/<uid>/hub. Hiding all of
+# it, rather than listing sockets to hide, is the same allow-list as env -i: a list would miss the next daemon.
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=@HUB@ -%h/.local/share/Steam/steamapps
+InaccessiblePaths=-%h/.local/share/Steam/steamapps/common -%h/.local/share/Steam/steamapps/compatdata \
+    -%h/.local/share/Steam/steamapps/shadercache -%h/.local/share/Steam/steamapps/workshop \
+    -%h/.local/share/Steam/steamapps/downloading -%h/.local/share/Steam/steamapps/temp \
+    -%h/.local/share/Steam/steamapps/sourcemods
+PrivateTmp=yes
+PrivateDevices=yes
+NoExecPaths=/
+ExecPaths=/usr/bin/env /usr/bin/node /usr/lib
+
+# Network: a namespace of its own with nothing in it, and only AF_UNIX sockets can be created at all. No
+# IPAddressDeny=: a user manager can't apply it (that takes root; it warns at every boot and goes on without), though
+# systemd-analyze counts it all the same. With no IP to reach, there is nothing for it to do.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateIPC=yes
+
+# Privileges and kernel
+PrivateUsers=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+KeyringMode=private
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+# Resources: a runaway hub can't take the session down with it
+MemoryMax=128M
+TasksMax=16
+LimitNOFILE=128
