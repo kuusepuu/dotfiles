@@ -16,7 +16,11 @@ hyprpaper
 # Hub server (hub/): Node runs it, nc bridges Firefox to its socket
 nodejs
 openbsd-netcat
+
+# sandboxing
 bubblewrap
+libkrun
+socat
 
 # Terminal & shell
 kitty
