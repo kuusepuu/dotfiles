@@ -13,4 +13,6 @@ exec /usr/bin/tuigreet \
   --power-shutdown 'systemctl poweroff' \
   --power-reboot 'systemctl reboot' \
   --sessions /usr/share/wayland-sessions \
+  --background matrix \
+  --matrix-colors '#FFCCFF,#FF55FF,#660066' \
   --theme 'border=#b4befe;text=#cdd6f4;prompt=#cba6f7;time=#89b4fa;action=#a6e3a1;button=#313244;container=#1e1e2e;input=#cdd6f4;greet=#cba6f7'
